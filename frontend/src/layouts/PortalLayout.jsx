@@ -53,7 +53,7 @@ export default function PortalLayout() {
     () => (user?.role === 'STUDENT' ? apiGet('/notifications', { params: { unread: true, limit: 1 } }) : Promise.resolve(null)),
     [user?.role]
   );
-  const unreadCount = unread?.total ?? unread?.meta?.total ?? 0;
+  const unreadCount = unread?.unread ?? unread?.pagination?.total ?? 0;
 
   const handleLogout = () => {
     logout();

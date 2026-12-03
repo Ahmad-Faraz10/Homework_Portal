@@ -27,8 +27,8 @@ export default function StudentNotifications() {
     <>
       <PageHeader
         title="Notifications"
-        subtitle={`${data?.unreadCount ?? 0} unread`}
-        actions={<Button variant="outline-primary" onClick={markAll} disabled={!data?.unreadCount}>Mark all as read</Button>}
+        subtitle={`${data?.unread ?? 0} unread`}
+        actions={<Button variant="outline-primary" onClick={markAll} disabled={!data?.unread}>Mark all as read</Button>}
       />
       <ErrorAlert message={error} onRetry={reload} />
 

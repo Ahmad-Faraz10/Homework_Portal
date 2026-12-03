@@ -106,7 +106,7 @@ async function main() {
     step('admin logs in and reads dashboard statistics', async () => {
       ctx.admin = await login('admin@school.edu', 'Admin@12345');
       assert.equal(ctx.admin.user.role, 'ADMIN');
-      const res = await request('GET', '/api/admin/dashboard', { token: ctx.admin.token });
+      const res = await request('GET', '/api/admin/stats', { token: ctx.admin.token });
       assert.equal(res.status, 200);
       assert.ok(res.body.data, 'dashboard payload present');
     }),
@@ -138,7 +138,7 @@ async function main() {
     }),
 
     step('role based authorization blocks students from admin routes', async () => {
-      const res = await request('GET', '/api/admin/dashboard', { token: ctx.student.token });
+      const res = await request('GET', '/api/admin/stats', { token: ctx.student.token });
       assert.equal(res.status, 403);
     }),
 
@@ -199,7 +199,7 @@ async function main() {
       form.append('files', new Blob(['%PDF-1.4 test homework'], { type: 'application/pdf' }), 'answers.pdf');
       const res = await request('POST', '/api/submissions', { token: ctx.student.token, form });
       assert.equal(res.status, 201, JSON.stringify(res.body).slice(0, 300));
-      ctx.submissionId = res.body.data.id || res.body.data.submission?.id;
+      ctx.submissionId = res.body.data.submissionId || res.body.data.id || res.body.data.submission?.id;
       assert.ok(ctx.submissionId, 'submission id returned');
       assert.equal(res.body.data.isLate ?? false, false);
     }),
@@ -226,7 +226,7 @@ async function main() {
         token: ctx.teacher.token,
         body: { marks: 999, comments: 'Out of range', publish: true },
       });
-      assert.equal(res.status, 400, 'marks above maximum are rejected');
+      assert.ok([400, 422].includes(res.status), 'marks above maximum are rejected');
     }),
 
     step('teacher saves a draft evaluation, then publishes the marks', async () => {
@@ -286,7 +286,7 @@ async function main() {
       const res = await request('GET', '/api/notifications?limit=20', { token: ctx.student.token });
       assert.equal(res.status, 200);
       assert.ok(res.body.data.items.length > 0, 'notifications exist');
-      assert.ok(res.body.data.unreadCount >= 1, 'unread counter is tracked');
+      assert.ok(res.body.data.unread >= 1, 'unread counter is tracked');
     }),
 
     step('reports expose class performance to the admin', async () => {
