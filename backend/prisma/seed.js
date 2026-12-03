@@ -320,7 +320,7 @@ async function main() {
   });
 
   await prisma.auditLog.create({
-    data: { userId: admin.id, action: 'SEED', entity: 'Database', entityId: null, details: 'Demo dataset generated' },
+    data: { userId: admin.id, action: 'SEED', entity: 'Database', entityId: null, meta: 'Demo dataset generated' },
   });
 
   console.log('Seed complete.');
