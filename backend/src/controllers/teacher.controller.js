@@ -167,7 +167,7 @@ const getHomework = asyncHandler(async (req, res) => {
     prisma.studentProfile.findMany({
       where: { requestedClass: assignment.classroom.name, requestedSection: assignment.classroom.section },
       include: { user: { select: { id: true, fullName: true, status: true } } },
-      orderBy: { fullName: 'asc' },
+      orderBy: { user: { fullName: 'asc' } },
     }),
     prisma.submission.findMany({
       where: { assignmentId: assignment.id },
@@ -181,7 +181,7 @@ const getHomework = asyncHandler(async (req, res) => {
     const attempt = submission && submission.attempts[0];
     return {
       studentId: profile.id,
-      name: profile.fullName,
+      name: profile.user ? profile.user.fullName : 'Student',
       className: classLabel(profile.requestedClass, profile.requestedSection),
       submissionId: submission ? submission.id : null,
       status: submission ? submission.status : 'NOT_SENT',
