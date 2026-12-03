@@ -93,7 +93,6 @@ export default function Register() {
                         onChange={update('mobile')}
                         required
                         inputMode="tel"
-                        pattern="[0-9+\-\s()]{7,20}"
                         placeholder="98765 43210"
                       />
                       <Form.Text>This becomes your sign-in ID.</Form.Text>
@@ -129,7 +128,6 @@ export default function Register() {
                         onChange={update('contact')}
                         required
                         inputMode="tel"
-                        pattern="[0-9+\-\s()]{7,20}"
                         placeholder="Parent or guardian contact"
                       />
                     </Form.Group>
