@@ -1,234 +1,181 @@
 'use strict';
-const crypto = require('node:crypto');
+/**
+ * Authentication for the simplified portal.
+ *
+ * Students and teachers create their own account and are signed in immediately.
+ * There is no approval queue: a student who registers for "Class 5 - A" sees that
+ * class's homework straight away.
+ */
 const prisma = require('../config/db');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { ApiError } = require('../utils/ApiError');
 const { hashPassword, verifyPassword } = require('../utils/password');
 const { signToken } = require('../utils/token');
 const { serializeUser } = require('../utils/serialize');
-const { recordAudit } = require('../middleware/audit');
-const { notifyTeacherOfClassroom } = require('../services/notify');
-const { AUDIT_ACTIONS, NOTIFICATION_TYPES, APPROVAL, ROLES } = require('../config/constants');
+const { ROLES, USER_STATUS } = require('../config/constants');
+const { normalizeClass, normalizeSection, activeSession } = require('../services/classroom');
 
-const normalizeMobile = (value) => String(value || '').replace(/[^0-9]/g, '');
+const PROFILE_INCLUDE = { teacherProfile: true, studentProfile: true };
 
-/** Short, policy-compliant temporary password handed to the student once. */
-function generateTemporaryPassword() {
-  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
-  const digits = '23456789';
-  const pick = (set, count) =>
-    Array.from(crypto.randomBytes(count), (byte) => set[byte % set.length]).join('');
-  return `${pick(letters, 6)}${pick(digits, 2)}`;
-}
+const digitsOnly = (value) => String(value || '').replace(/[^\d]/g, '');
 
-/** Admission numbers stay internal and unique; students never type one. */
-async function nextAdmissionNo() {
-  const year = new Date().getFullYear();
-  for (let sequence = 1; sequence <= 9999; sequence += 1) {
-    const candidate = `ADM-${year}-${String(sequence).padStart(4, '0')}`;
-    const existing = await prisma.studentProfile.findUnique({ where: { admissionNo: candidate } });
-    if (!existing) return candidate;
+const assertMobile = (value, label) => {
+  const digits = digitsOnly(value);
+  if (digits.length < 7 || digits.length > 15) {
+    throw ApiError.badRequest(`${label} must be a phone number with 7 to 15 digits`);
   }
-  return `ADM-${year}-${Date.now()}`;
-}
+  return digits;
+};
 
-/**
- * Student self-registration: name, mobile number, class, section and a contact
- * number. The account stays PENDING until a classroom teacher approves it.
- */
+const assertPassword = (value) => {
+  const password = String(value || '');
+  if (password.length < 6) throw ApiError.badRequest('Password must be at least 6 characters');
+  if (password.length > 72) throw ApiError.badRequest('Password is too long');
+  return password;
+};
+
+const uniqueSuffix = () => `${Date.now().toString(36).toUpperCase()}${Math.floor(Math.random() * 900 + 100)}`;
+
 const register = asyncHandler(async (req, res) => {
-  const { fullName, mobile, classLevel, section, contact } = req.body;
-
-  const session =
-    (await prisma.academicSession.findFirst({ where: { isActive: true }, orderBy: { startDate: 'desc' } })) ||
-    (await prisma.academicSession.findFirst({ orderBy: { startDate: 'desc' } }));
-  if (!session) {
-    throw ApiError.badRequest('Registration is closed: no academic session exists yet. Please contact the school office.');
+  const role = String(req.body.role || ROLES.STUDENT).toUpperCase();
+  if (![ROLES.STUDENT, ROLES.TEACHER].includes(role)) {
+    throw ApiError.badRequest('You can register as a student or a teacher');
   }
 
-  const normalizedMobile = normalizeMobile(mobile);
-  const duplicate = await prisma.user.findFirst({
-    where: {
-      OR: [{ phone: normalizedMobile }, { studentProfile: { is: { mobile: normalizedMobile } } }],
-    },
-  });
-  if (duplicate) {
-    throw ApiError.conflict('This mobile number is already registered. Sign in with it or contact the school office.');
+  const fullName = String(req.body.fullName || '').trim().replace(/\s+/g, ' ');
+  if (fullName.length < 2 || fullName.length > 120) {
+    throw ApiError.badRequest('Please write your full name');
   }
+  const passwordHash = await hashPassword(assertPassword(req.body.password));
 
-  const temporaryPassword = generateTemporaryPassword();
-  const passwordHash = await hashPassword(temporaryPassword);
-  const admissionNo = await nextAdmissionNo();
+  if (role === ROLES.STUDENT) {
+    const mobile = assertMobile(req.body.mobile, 'Mobile number');
+    const contact = assertMobile(req.body.contact, 'Parent contact number');
+    const classLevel = normalizeClass(req.body.classLevel);
+    const section = normalizeSection(req.body.section);
+    if (!classLevel) throw ApiError.badRequest('Please choose your class');
+    if (!section) throw ApiError.badRequest('Please choose your section');
 
-  // Link to a classroom automatically only when that class and section already exist.
-  const classroom = await prisma.classroom.findFirst({
-    where: {
-      academicSessionId: session.id,
-      name: { equals: classLevel },
-      section: { equals: section },
-      status: 'ACTIVE',
-    },
-  });
+    const clash = await prisma.studentProfile.findFirst({ where: { mobile }, select: { id: true } });
+    if (clash) throw ApiError.conflict('This mobile number is already registered. Please sign in instead.');
 
-  const user = await prisma.user.create({
-    data: {
-      email: null,
-      phone: normalizedMobile,
-      passwordHash,
-      role: ROLES.STUDENT,
-      fullName,
-      status: 'ACTIVE',
-      studentProfile: {
-        create: {
-          admissionNo,
-          mobile: normalizedMobile,
-          guardianPhone: normalizeMobile(contact),
-          academicSessionId: session.id,
-          requestedClass: classLevel,
-          requestedSection: section,
-          approvalStatus: APPROVAL.PENDING,
-          enrollments: classroom
-            ? {
-                create: {
-                  classroomId: classroom.id,
-                  status: APPROVAL.PENDING,
-                },
-              }
-            : undefined,
+    const session = await activeSession();
+    const user = await prisma.user.create({
+      data: {
+        fullName,
+        phone: mobile,
+        passwordHash,
+        role: ROLES.STUDENT,
+        status: USER_STATUS.ACTIVE,
+        lastLoginAt: new Date(),
+        studentProfile: {
+          create: {
+            admissionNo: `ADM-${uniqueSuffix()}`,
+            mobile,
+            guardianPhone: contact,
+            academicSessionId: session.id,
+            requestedClass: classLevel,
+            requestedSection: section,
+            approvalStatus: 'APPROVED',
+            approvedAt: new Date(),
+          },
         },
       },
-    },
-    include: { studentProfile: true },
-  });
+      include: PROFILE_INCLUDE,
+    });
 
-  if (classroom) {
-    await notifyTeacherOfClassroom(classroom.id, {
-      title: 'New student registration',
-      message: `${fullName} (${normalizedMobile}) registered for ${classroom.name} - ${classroom.section} and needs approval.`,
-      type: NOTIFICATION_TYPES.ENROLLMENT_DECIDED,
-      link: '/teacher/student-approvals',
+    return res.status(201).json({
+      success: true,
+      message: `Welcome ${fullName.split(' ')[0]}! Your class is ${classLevel} - ${section}.`,
+      data: { token: signToken(user), user: serializeUser(user) },
     });
   }
 
-  recordAudit(req, {
-    action: AUDIT_ACTIONS.REGISTER,
-    entity: 'User',
-    entityId: user.id,
-    meta: { mobile: normalizedMobile, admissionNo },
+  const email = String(req.body.email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    throw ApiError.badRequest('Please write a valid email address');
+  }
+  const clash = await prisma.user.findFirst({ where: { email }, select: { id: true } });
+  if (clash) throw ApiError.conflict('This email is already registered. Please sign in instead.');
+
+  const user = await prisma.user.create({
+    data: {
+      fullName,
+      email,
+      passwordHash,
+      role: ROLES.TEACHER,
+      status: USER_STATUS.ACTIVE,
+      lastLoginAt: new Date(),
+      teacherProfile: {
+        create: {
+          employeeId: `TCH-${uniqueSuffix()}`,
+          department: String(req.body.subject || '').trim() || null,
+          joiningDate: new Date(),
+        },
+      },
+    },
+    include: PROFILE_INCLUDE,
   });
 
-  res.status(201).json({
+  return res.status(201).json({
     success: true,
-    message: classroom
-      ? 'Registration received. Your class teacher must approve your account before homework becomes available.'
-      : 'Registration received. The school office will place you in a classroom and a teacher will approve your account.',
-    data: {
-      user: serializeUser(user),
-      loginId: normalizedMobile,
-      temporaryPassword,
-    },
+    message: `Welcome ${fullName.split(' ')[0]}! You can give homework right away.`,
+    data: { token: signToken(user), user: serializeUser(user) },
   });
 });
 
-/** Sign in with an email address (staff) or a mobile number (students). */
-const login = asyncHandler(async (req, res) => {
-  const { password } = req.body;
-  const identifier = String(req.body.identifier || req.body.email || '').trim();
-  const digits = normalizeMobile(identifier);
-
-  const where = { OR: [{ email: identifier.toLowerCase() }] };
-  if (digits.length >= 7) {
-    where.OR.push(
-      { phone: digits },
-      { phone: identifier },
-      { studentProfile: { is: { mobile: digits } } }
-    );
-  }
-
+const findUser = async (identifier) => {
+  const value = String(identifier || '').trim();
+  if (!value) return null;
   const user = await prisma.user.findFirst({
-    where,
-    include: { teacherProfile: true, studentProfile: true },
+    where: { OR: [{ email: value.toLowerCase() }, { phone: value }] },
+    include: PROFILE_INCLUDE,
   });
+  if (user) return user;
+  const profile = await prisma.studentProfile.findFirst({ where: { mobile: value }, select: { userId: true } });
+  if (!profile) return null;
+  return prisma.user.findUnique({ where: { id: profile.userId }, include: PROFILE_INCLUDE });
+};
 
-  const passwordOk = user ? await verifyPassword(password, user.passwordHash) : false;
-  if (!user || !passwordOk) {
-    recordAudit(req, { action: AUDIT_ACTIONS.LOGIN_FAILED, entity: 'User', meta: { identifier } });
-    throw ApiError.unauthorized('Invalid login details');
+const login = asyncHandler(async (req, res) => {
+  const user = await findUser(req.body.identifier);
+  const requestedRole = String(req.body.role || '').toUpperCase();
+
+  if (!user) throw ApiError.unauthorized('No account found with that email or mobile number');
+  if (requestedRole && [ROLES.ADMIN, ROLES.TEACHER, ROLES.STUDENT].includes(requestedRole) && user.role !== requestedRole) {
+    throw ApiError.unauthorized(`This is not a ${requestedRole.toLowerCase()} account. Please choose the correct button.`);
   }
-  if (user.status !== 'ACTIVE') {
-    throw ApiError.forbidden('Your account has been deactivated. Please contact the school administrator.');
+
+  const ok = await verifyPassword(String(req.body.password || ''), user.passwordHash);
+  if (!ok) throw ApiError.unauthorized('Wrong password, please try again');
+  if (user.status !== USER_STATUS.ACTIVE) {
+    throw ApiError.forbidden('This account was removed by the school. Please contact the office.');
   }
 
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
-  recordAudit(req, { action: AUDIT_ACTIONS.LOGIN, entity: 'User', entityId: user.id, meta: { role: user.role } });
+  user.lastLoginAt = new Date();
 
-  res.json({
+  return res.json({
     success: true,
+    message: `Welcome back, ${user.fullName.split(' ')[0]}!`,
     data: { token: signToken(user), user: serializeUser(user) },
   });
 });
 
 const me = asyncHandler(async (req, res) => {
-  const user = await prisma.user.findUnique({
-    where: { id: req.user.id },
-    include: { teacherProfile: true, studentProfile: { include: { academicSession: true } } },
-  });
+  const user = await prisma.user.findUnique({ where: { id: req.user.id }, include: PROFILE_INCLUDE });
   if (!user) throw ApiError.unauthorized('Account no longer exists');
-
-  let classroomCount = 0;
-  if (user.teacherProfile) {
-    const [owned, links] = await Promise.all([
-      prisma.classroom.count({ where: { teacherId: user.teacherProfile.id } }),
-      prisma.teacherClassSubject.count({ where: { teacherId: user.teacherProfile.id, isActive: true } }),
-    ]);
-    classroomCount = owned + links;
-  }
-
-  res.json({
-    success: true,
-    data: {
-      user: serializeUser(user),
-      academicSession: user.studentProfile?.academicSession || null,
-      classroomCount,
-    },
-  });
+  res.json({ success: true, data: { user: serializeUser(user) } });
 });
 
 const changePassword = asyncHandler(async (req, res) => {
-  const { currentPassword, newPassword } = req.body;
   const user = await prisma.user.findUnique({ where: { id: req.user.id } });
-  const ok = await verifyPassword(currentPassword, user.passwordHash);
-  if (!ok) throw ApiError.badRequest('Current password is incorrect');
-  if (await verifyPassword(newPassword, user.passwordHash)) {
-    throw ApiError.badRequest('New password must be different from the current password');
-  }
-
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { passwordHash: await hashPassword(newPassword) },
-  });
-  recordAudit(req, { action: AUDIT_ACTIONS.UPDATE, entity: 'User', entityId: user.id, meta: { field: 'password' } });
-
-  res.json({ success: true, message: 'Password updated successfully' });
+  if (!user) throw ApiError.unauthorized();
+  const ok = await verifyPassword(String(req.body.currentPassword || ''), user.passwordHash);
+  if (!ok) throw ApiError.badRequest('Your current password is wrong');
+  const passwordHash = await hashPassword(assertPassword(req.body.newPassword));
+  await prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
+  res.json({ success: true, message: 'Password changed' });
 });
 
-// Public: registration dropdowns only expose names, never personal data.
-const publicSessions = asyncHandler(async (req, res) => {
-  const sessions = await prisma.academicSession.findMany({
-    orderBy: { startDate: 'desc' },
-    select: { id: true, name: true, isActive: true, startDate: true, endDate: true },
-  });
-  res.json({ success: true, data: { sessions } });
-});
-
-const publicClassrooms = asyncHandler(async (req, res) => {
-  const sessionId = Number.parseInt(req.query.academicSessionId, 10);
-  const classrooms = await prisma.classroom.findMany({
-    where: { status: 'ACTIVE', ...(sessionId ? { academicSessionId: sessionId } : {}) },
-    orderBy: [{ name: 'asc' }, { section: 'asc' }],
-    select: { id: true, name: true, section: true, academicSessionId: true },
-  });
-  res.json({ success: true, data: { classrooms } });
-});
-
-module.exports = { register, login, me, changePassword, publicSessions, publicClassrooms };
+module.exports = { register, login, me, changePassword };

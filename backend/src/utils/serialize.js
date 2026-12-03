@@ -1,40 +1,38 @@
 'use strict';
+const { classLabel } = require('../services/classroom');
 
-/** Safe API projections - password hashes and internal fields never leave the server. */
+/** Safe API projections - password hashes never leave the server. */
 function serializeUser(user) {
   if (!user) return null;
+  const student = user.studentProfile || null;
+  const teacher = user.teacherProfile || null;
   return {
     id: user.id,
-    email: user.email,
     fullName: user.fullName,
-    phone: user.phone || null,
     role: user.role,
+    email: user.email || null,
+    phone: user.phone || null,
     status: user.status,
     createdAt: user.createdAt,
     lastLoginAt: user.lastLoginAt || null,
-    teacherProfile: user.teacherProfile
+    className: student ? classLabel(student.requestedClass, student.requestedSection) : null,
+    studentProfile: student
       ? {
-          id: user.teacherProfile.id,
-          employeeId: user.teacherProfile.employeeId,
-          qualification: user.teacherProfile.qualification || null,
-          department: user.teacherProfile.department || null,
-          joiningDate: user.teacherProfile.joiningDate || null,
-          bio: user.teacherProfile.bio || null,
+          id: student.id,
+          admissionNo: student.admissionNo,
+          mobile: student.mobile || null,
+          contact: student.guardianPhone || null,
+          classLevel: student.requestedClass,
+          section: student.requestedSection,
+          className: classLabel(student.requestedClass, student.requestedSection),
         }
       : null,
-    studentProfile: user.studentProfile
+    teacherProfile: teacher
       ? {
-          id: user.studentProfile.id,
-          admissionNo: user.studentProfile.admissionNo,
-          rollNo: user.studentProfile.rollNo || null,
-          mobile: user.studentProfile.mobile || null,
-          guardianName: user.studentProfile.guardianName,
-          guardianPhone: user.studentProfile.guardianPhone,
-          approvalStatus: user.studentProfile.approvalStatus,
-          rejectionReason: user.studentProfile.rejectionReason || null,
-          requestedClass: user.studentProfile.requestedClass,
-          requestedSection: user.studentProfile.requestedSection,
-          academicSessionId: user.studentProfile.academicSessionId,
+          id: teacher.id,
+          employeeId: teacher.employeeId,
+          department: teacher.department || null,
+          qualification: teacher.qualification || null,
         }
       : null,
   };
@@ -46,7 +44,6 @@ const serializeAttachment = (file) => ({
   mimeType: file.mimeType,
   size: file.size,
   url: `/api/files/assignment/${file.id}`,
-  createdAt: file.createdAt,
 });
 
 const serializeSubmissionFile = (file) => ({
@@ -57,4 +54,27 @@ const serializeSubmissionFile = (file) => ({
   url: `/api/files/submission/${file.id}`,
 });
 
-module.exports = { serializeUser, serializeAttachment, serializeSubmissionFile };
+const serializeHomework = (assignment, extra = {}) => ({
+  id: assignment.id,
+  title: assignment.title,
+  instructions: assignment.instructions,
+  subject: assignment.subject ? assignment.subject.name : null,
+  teacher: assignment.teacher && assignment.teacher.user ? assignment.teacher.user.fullName : null,
+  classLevel: assignment.classroom ? assignment.classroom.name : null,
+  section: assignment.classroom ? assignment.classroom.section : null,
+  className: assignment.classroom ? classLabel(assignment.classroom.name, assignment.classroom.section) : null,
+  maxMarks: assignment.maxMarks,
+  dueDate: assignment.dueDate,
+  publishedOn: assignment.publishDate || assignment.createdAt,
+  status: assignment.status,
+  allowLate: assignment.allowLate,
+  attachments: (assignment.attachments || []).map(serializeAttachment),
+  ...extra,
+});
+
+module.exports = {
+  serializeUser,
+  serializeAttachment,
+  serializeSubmissionFile,
+  serializeHomework,
+};
