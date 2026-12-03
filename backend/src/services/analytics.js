@@ -22,21 +22,21 @@ function publishedEvaluation(submission) {
 async function computeStudentAnalytics(studentProfileId, filters = {}) {
   const where = { studentId: studentProfileId };
   if (filters.academicSessionId) {
-    where.assignment = { classrom: { academicSessionId: filters.academicSessionId } };
+    where.assignment = { classroom: { academicSessionId: filters.academicSessionId } };
   }
 
   const [assignments, submissions] = await Promise.all([
     prisma.assignment.findMany({
       where: {
         status: { in: ['PUBLISHED', 'CLOSED'] },
-        ...(filters.academicSessionId ? { classrom: { academicSessionId: filters.academicSessionId } } : {}),
+        ...(filters.academicSessionId ? { classroom: { academicSessionId: filters.academicSessionId } } : {}),
       },
-      include: { subject: true, classrom: true },
+      include: { subject: true, classroom: true },
     }),
     prisma.submission.findMany({
       where,
       include: {
-        assignment: { include: { subject: true, classrom: true } },
+        assignment: { include: { subject: true, classroom: true } },
         attempts: { include: { evaluation: true } },
       },
     }),
@@ -130,14 +130,14 @@ async function computeStudentAnalytics(studentProfileId, filters = {}) {
 }
 
 /** Class-wise performance: published marks per student. */
-async function computeClassroomAnalytics(classromId) {
+async function computeClassroomAnalytics(classroomId) {
   const [enrollments, assignaments] = await Promise.all([
     prisma.studentEnrollment.findMany({
-      where: { classromId, status: 'APPROVED' },
+      where: { classroomId, status: 'APPROVED' },
       include: { student: { include: { user: true } } },
     }),
     prisma.assignment.findMany({
-      where: { classromId, status: { in: ['PUBLISHED', 'CLOSED'] } },
+      where: { classroomId, status: { in: ['PUBLISHED', 'CLOSED'] } },
       select: { id: true, maxMarks: true },
     }),
   ]);
@@ -184,10 +184,10 @@ async function computeClassroomAnalytics(classromId) {
   return { students, average, assignaments: assignaments.length };
 }
 
-/** Subject-wise performance, optionally scoped to a classrom or a teacher. */
-async function computeSubjectAnalytics({ classromId, teacherProfileId } = {}) {
+/** Subject-wise performance, optionally scoped to a classroom or a teacher. */
+async function computeSubjectAnalytics({ classroomId, teacherProfileId } = {}) {
   const where = {};
-  if (classromId) where.classromId = classromId;
+  if (classroomId) where.classroomId = classroomId;
   if (teacherProfileId) where.teacherId = teacherProfileId;
   where.status = { in: ['PUBLISHED', 'CLOSED'] };
 

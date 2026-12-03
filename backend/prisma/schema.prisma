@@ -139,6 +139,7 @@ model Subject {
 
   classSubjects TeacherClassSubject[]
   assignments   Assignment[]
+  requests      ClassroomRequest[]
 
   @@index([isActive])
 }
@@ -186,6 +187,7 @@ model ClassroomRequest {
   teacherId       Int
   requestedName   String    @db.VarChar(40)
   requestedSection String   @db.VarChar(10)
+  subjectId       Int?
   reason          String?   @db.Text
   status          String    @default("PENDING") @db.VarChar(20) // PENDING | APPROVED | REJECTED
   adminNote       String?   @db.VarChar(255)
@@ -198,6 +200,7 @@ model ClassroomRequest {
   teacher    TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
   reviewedBy User?          @relation("ReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
   classroom  Classroom?     @relation(fields: [classroomId], references: [id], onDelete: SetNull)
+  subject    Subject?       @relation(fields: [subjectId], references: [id], onDelete: SetNull)
 
   @@index([status])
   @@index([teacherId, status])
