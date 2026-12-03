@@ -7,6 +7,9 @@ require('dotenv').config();
 
 const nodeEnv = process.env.NODE_ENV || 'development';
 const databaseUrl = process.env.DATABASE_URL || 'file:./demo.db';
+// The generated Prisma client resolves env("DATABASE_URL") itself, so the
+// resolved fallback must be visible on the process before any query runs.
+process.env.DATABASE_URL = databaseUrl;
 
 let jwtSecret = process.env.JWT_SECRET;
 if (!jwtSecret) {
