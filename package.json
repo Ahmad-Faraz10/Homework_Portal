@@ -19,14 +19,14 @@
     "dev:frontend": "npm run dev --workspace frontend",
     "test": "node backend/tests/api.test.js"
   },
-  "devDependencies": {
-    "prisma": "^6.1.0"
-  },
   "engines": {
     "node": ">=20"
   },
   "overrides": {
     "deepmerge-ts": "^8.0.2",
     "effect": "^3.22.1"
+  },
+  "dependencies": {
+    "prisma": "^6.19.3"
   }
 }
