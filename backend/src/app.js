@@ -28,7 +28,7 @@ if (env.nodeEnv !== 'test') app.use(morgan(env.nodeEnv === 'production' ? 'combi
 app.get('/api/health', (req, res) =>
   res.json({
     success: true,
-    data: { status: 'ok', database: env.isMysql ? 'mysql' : 'sqlite-demo', uptime: process.uptime() },
+    data: { status: 'ok', database: env.isSqlite ? 'sqlite-demo' : 'mysql', uptime: process.uptime() },
   })
 );
 

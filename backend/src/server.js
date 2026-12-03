@@ -4,7 +4,7 @@ const env = require('./config/env');
 const prisma = require('./config/db');
 
 const server = app.listen(env.port, '0.0.0.0', () => {
-  console.log(`[api] listening on 0.0.0.0:${env.port} (${env.nodeEnv}, ${env.isMysql ? 'mysql' : 'sqlite-demo'})`);
+  console.log(`[api] listening on 0.0.0.0:${env.port} (${env.nodeEnv}, ${env.isSqlite ? 'sqlite-demo' : 'mysql'})`);
 });
 
 const shutdown = async (signal) => {
