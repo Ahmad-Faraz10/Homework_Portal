@@ -1,10 +1,9 @@
 'use strict';
 /**
- * End-to-end API test for the School Homework Portal.
+ * End-to-end API test for the simplified School Homework Portal.
  *
- * Runs against a throw-away SQLite database (same Prisma models as the MySQL
- * schema) so the whole stack can be exercised without a MySQL server:
- *   prisma generate -> db push -> demo seed -> HTTP requests -> assertions
+ * Runs against a throw-away SQLite database (same Prisma models as MySQL):
+ *   prisma generate -> db push -> seed -> HTTP requests -> assertions
  *
  * Usage: npm test   (from the repository root)
  */
@@ -45,11 +44,7 @@ async function main() {
   if (fs.existsSync(dbFile)) fs.unlinkSync(dbFile);
 
   const runNode = (file) =>
-    execFileSync(process.execPath, [file], {
-      cwd: backendDir,
-      env: process.env,
-      stdio: 'pipe',
-    });
+    execFileSync(process.execPath, [file], { cwd: backendDir, env: process.env, stdio: 'pipe' });
 
   console.log('[test] preparing database…');
   runNode(path.join(backendDir, 'scripts', 'prisma-prepare.mjs'));
@@ -78,24 +73,25 @@ async function main() {
     const payload = contentType.includes('application/json')
       ? await response.json()
       : Buffer.from(await response.arrayBuffer());
-    return { status: response.status, body: payload, headers: response.headers };
+    return { status: response.status, body: payload };
   };
 
-  const login = async (email, password) => {
-    const res = await request('POST', '/api/auth/login', { body: { email, password } });
-    assert.equal(res.status, 200, `login ${email} -> ${res.status} ${JSON.stringify(res.body).slice(0, 200)}`);
-    const token = res.body.data?.token || res.body.token;
-    assert.ok(token, 'login response contains a token');
-    return { token, user: res.body.data?.user || res.body.user };
+  const login = async (identifier, password) => {
+    const res = await request('POST', '/api/auth/login', { body: { identifier, password } });
+    assert.equal(res.status, 200, `login ${identifier} -> ${res.status} ${JSON.stringify(res.body).slice(0, 200)}`);
+    return { token: res.body.data.token, user: res.body.data.user };
   };
 
-  const classroom = await prisma.classroom.findFirst({ where: { name: 'Grade 10' } });
-  const subject = await prisma.subject.findFirst({ where: { code: 'MATH10' } });
-  const aarav = await prisma.studentProfile.findFirst({ where: { user: { email: 'aarav@student.edu' } } });
-  const sara = await prisma.studentProfile.findFirst({ where: { user: { email: 'sara@student.edu' } } });
-  assert.ok(classroom && subject && aarav && sara, 'seed data present');
+  const registerStudent = async (payload) => {
+    const res = await request('POST', '/api/auth/register', { body: payload });
+    assert.equal(res.status, 201, JSON.stringify(res.body).slice(0, 300));
+    const { user, loginId, temporaryPassword } = res.body.data;
+    const session = await login(loginId, temporaryPassword);
+    return { user, token: session.token, loginId, temporaryPassword };
+  };
 
   const ctx = {};
+
   const tests = [
     step('health endpoint reports the datasource', async () => {
       const res = await request('GET', '/api/health');
@@ -103,308 +99,221 @@ async function main() {
       assert.equal(res.body.data.status, 'ok');
     }),
 
-    step('admin logs in and reads dashboard statistics', async () => {
+    step('admin signs in with the configured credentials', async () => {
       ctx.admin = await login('ahmad@school.edu', 'Ahmad@123');
       assert.equal(ctx.admin.user.role, 'ADMIN');
-      const res = await request('GET', '/api/admin/stats', { token: ctx.admin.token });
+    }),
+
+    step('admin dashboard counts students, teachers and homework', async () => {
+      const res = await request('GET', '/api/admin/overview', { token: ctx.admin.token });
       assert.equal(res.status, 200);
-      assert.ok(res.body.data, 'dashboard payload present');
+      const stats = res.body.data.stats;
+      assert.ok(stats.students >= 1, 'student total present');
+      assert.ok(stats.teachers >= 1, 'teacher total present');
+      assert.ok(stats.homework >= 1, 'homework total present');
     }),
 
-    step('admin password hash is never exposed', async () => {
-      const res = await request('GET', '/api/admin/teachers?limit=5', { token: ctx.admin.token });
+    step('admin sees student name and class in the student list', async () => {
+      const res = await request('GET', '/api/admin/students', { token: ctx.admin.token });
       assert.equal(res.status, 200);
-      const serialized = JSON.stringify(res.body);
-      assert.ok(!serialized.includes('passwordHash'), 'no password hashes in API output');
-      assert.ok(!serialized.includes('Ahmad@123'), 'no passwords in API output');
+      const items = res.body.data.items || res.body.data.students;
+      assert.ok(items.length >= 1, 'students listed');
+      const row = items.find((item) => item.fullName === 'Aarav Sharma');
+      assert.ok(row, 'seeded student appears');
+      assert.equal(row.className, 'Class 5 A', 'class label is exposed for the admin');
+      assert.ok(!JSON.stringify(res.body).includes('passwordHash'), 'no password hashes in the API output');
     }),
 
-    step('admin teacher actions accept the id returned by the teacher list', async () => {
-      const created = await request('POST', '/api/admin/teachers', {
-        token: ctx.admin.token,
-        body: {
-          fullName: 'Regression Teacher',
-          email: 'regression.teacher@school.edu',
-          employeeId: 'EMP-REG-1',
-          password: 'Teacher@123',
-        },
-      });
-      assert.equal(created.status, 201, JSON.stringify(created.body));
-
-      const list = await request('GET', '/api/admin/teachers?limit=100&search=regression.teacher', { token: ctx.admin.token });
-      assert.equal(list.status, 200);
-      const item = (list.body.data?.items || []).find((row) => row.email === 'regression.teacher@school.edu');
-      assert.ok(item, 'created teacher appears in the list');
-      assert.ok(item.teacherProfile?.id, 'list exposes the teacher profile id');
-
-      // Screens send the row id from this list, which is the user account id.
-      const status = await request('PATCH', `/api/admin/teachers/${item.id}/status`, {
-        token: ctx.admin.token,
-        body: { status: 'INACTIVE' },
-      });
-      assert.equal(status.status, 200, `status by user id -> ${status.status} ${JSON.stringify(status.body)}`);
-
-      const activity = await request('GET', `/api/admin/teachers/${item.id}/activity`, { token: ctx.admin.token });
-      assert.equal(activity.status, 200, `activity by user id -> ${activity.status}`);
-
-      const reset = await request('POST', `/api/admin/teachers/${item.id}/reset-password`, { token: ctx.admin.token });
-      assert.equal(reset.status, 200, `reset by user id -> ${reset.status}`);
-
-      const byProfile = await request('POST', `/api/admin/teachers/${item.teacherProfile.id}/reset-password`, { token: ctx.admin.token });
-      assert.equal(byProfile.status, 200, 'teacher profile id is still accepted');
-
-      await request('PATCH', `/api/admin/teachers/${item.id}/status`, { token: ctx.admin.token, body: { status: 'ACTIVE' } });
-      ctx.regressionTeacher = item;
+    step('admin opens one student profile with their results', async () => {
+      const list = await request('GET', '/api/admin/students', { token: ctx.admin.token });
+      const items = list.body.data.items || list.body.data.students;
+      const row = items.find((item) => item.fullName === 'Aarav Sharma');
+      const res = await request('GET', `/api/admin/students/${row.id}`, { token: ctx.admin.token });
+      assert.equal(res.status, 200);
+      assert.equal(res.body.data.student.fullName, 'Aarav Sharma');
+      assert.equal(res.body.data.student.className, 'Class 5 A');
+      assert.ok(Array.isArray(res.body.data.results), 'academic history returned');
     }),
 
-    step('admin can create a classroom with the teacher id from the list', async () => {
-      const session = await prisma.academicSession.findFirst({ where: { isActive: true } });
-      assert.ok(session, 'active session exists');
-
-      const res = await request('POST', '/api/admin/classes', {
-        token: ctx.admin.token,
-        body: {
-          name: 'Grade 12',
-          section: 'C',
-          academicSessionId: session.id,
-          teacherId: ctx.regressionTeacher.id,
-        },
-      });
-      assert.equal(res.status, 201, `classroom with teacher user id -> ${res.status} ${JSON.stringify(res.body)}`);
-      assert.equal(res.body.data.classroom.teacherId, ctx.regressionTeacher.teacherProfile.id, 'classroom stored the teacher profile id');
-    }),
-
-    step('teacher logs in and sees an assigned classroom', async () => {
+    step('teacher signs in and sees the seeded class and homework', async () => {
       ctx.teacher = await login('priya.sharma@school.edu', 'Demo@12345');
       assert.equal(ctx.teacher.user.role, 'TEACHER');
-      const res = await request('GET', '/api/teachers/classrooms', { token: ctx.teacher.token });
+      const res = await request('GET', '/api/teachers/homework', { token: ctx.teacher.token });
       assert.equal(res.status, 200);
-      const payload = JSON.stringify(res.body.data);
-      assert.ok(payload.includes('Grade 10'), 'assigned classroom is listed');
+      assert.ok(res.body.data.homeworks.some((item) => item.title === 'Addition practice'), 'homework listed');
+      assert.ok(res.body.data.classes.some((item) => item.label === 'Class 5 A'), 'class listed');
     }),
 
-    step('student logs in and gets dashboard analytics', async () => {
-      ctx.student = await login('aarav@student.edu', 'Demo@12345');
-      assert.equal(ctx.student.user.role, 'STUDENT');
-      const res = await request('GET', '/api/students/dashboard', { token: ctx.student.token });
-      assert.equal(res.status, 200);
-      assert.equal(typeof res.body.data.marks.percentage, 'number');
-      assert.ok(res.body.data.marks.percentage > 0, 'published evaluations produce a percentage');
-    }),
-
-    step('role based authorization blocks students from admin routes', async () => {
-      const res = await request('GET', '/api/admin/stats', { token: ctx.student.token });
-      assert.equal(res.status, 403);
-    }),
-
-    step('students only see homework from approved classrooms', async () => {
-      const res = await request('GET', '/api/assignments?limit=50', { token: ctx.student.token });
-      assert.equal(res.status, 200);
-      const items = res.body.data.items;
-      assert.ok(items.length > 0, 'assignments are visible');
-      for (const item of items) {
-        assert.equal(item.classroom.name, 'Grade 10', 'no Grade 9 homework leaks to a Grade 10 student');
-      }
-    }),
-
-    step('teacher creates a draft assignment, then publishes it', async () => {
-      const created = await request('POST', '/api/assignments', {
-        token: ctx.teacher.token,
-        body: {
-          title: 'API Test Worksheet',
-          instructions: 'Solve every question and upload photographs of your work.',
-          classroomId: classroom.id,
-          subjectId: subject.id,
-          maxMarks: 25,
-          dueDate: new Date(Date.now() + 5 * 24 * 3600 * 1000).toISOString(),
-          allowLate: true,
-          allowResubmission: true,
-        },
-      });
-      assert.equal(created.status, 201, JSON.stringify(created.body).slice(0, 300));
-      ctx.assignmentId = created.body.data.id || created.body.data.assignment?.id;
-      assert.ok(ctx.assignmentId, 'assignment id returned');
-
-      const published = await request('POST', `/api/assignments/${ctx.assignmentId}/publish`, {
-        token: ctx.teacher.token,
-      });
-      assert.equal(published.status, 200);
-    }),
-
-    step('teacher cannot publish homework for a classroom they do not teach', async () => {
-      const otherClassroom = await prisma.classroom.findFirst({ where: { name: 'Grade 9' } });
-      const res = await request('POST', '/api/assignments', {
-        token: ctx.teacher.token,
-        body: {
-          title: 'Unauthorized Classroom Homework',
-          instructions: 'This must be rejected by classroom level access control.',
-          classroomId: otherClassroom.id,
-          subjectId: subject.id,
-          maxMarks: 10,
-          dueDate: new Date(Date.now() + 86400000).toISOString(),
-        },
-      });
-      assert.ok(res.status === 403 || res.status === 400, `expected rejection, got ${res.status}`);
-    }),
-
-    step('student submits written answer with an attached PDF', async () => {
+    step('teacher gives homework to a class with no admin setup step', async () => {
       const form = new FormData();
-      form.append('assignmentId', String(ctx.assignmentId));
-      form.append('answerText', 'Answers for every question are attached as a PDF.');
-      form.append('files', new Blob(['%PDF-1.4 test homework'], { type: 'application/pdf' }), 'answers.pdf');
-      const res = await request('POST', '/api/submissions', { token: ctx.student.token, form });
+      form.append('classLevel', '7');
+      form.append('section', 'B');
+      form.append('subject', 'Science');
+      form.append('title', 'Plants around us');
+      form.append('instructions', 'Write five lines about a plant near your home.');
+      form.append('maxMarks', '20');
+      form.append('dueDate', new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString().slice(0, 10));
+      form.append('attachments', new Blob(['%PDF-1.4 questions'], { type: 'application/pdf' }), 'questions.pdf');
+
+      const res = await request('POST', '/api/teachers/homework', { token: ctx.teacher.token, form });
       assert.equal(res.status, 201, JSON.stringify(res.body).slice(0, 300));
-      ctx.submissionId = res.body.data.submissionId || res.body.data.id || res.body.data.submission?.id;
+      const homework = res.body.data.homework;
+      assert.equal(homework.status, 'PUBLISHED', 'homework is published immediately');
+      assert.equal(homework.className, 'Class 7 B');
+      assert.equal(homework.maxMarks, 20);
+      assert.equal(homework.attachments.length, 1, 'question attachment stored');
+      ctx.homeworkId = homework.id;
+    }),
+
+    step('a student who registers in that class sees the homework at once', async () => {
+      ctx.student = await registerStudent({
+        fullName: 'Riya Patel',
+        mobile: '9111100001',
+        classLevel: '7',
+        section: 'B',
+        contact: '9111100002',
+      });
+      assert.equal(ctx.student.user.role, 'STUDENT');
+      assert.equal(ctx.student.user.status, 'ACTIVE', 'the account is usable immediately');
+
+      const res = await request('GET', '/api/students/homework', { token: ctx.student.token });
+      assert.equal(res.status, 200);
+      assert.equal(res.body.data.className, 'Class 7 B');
+      const found = res.body.data.homeworks.find((item) => item.id === ctx.homeworkId);
+      assert.ok(found, 'newly registered student already has the homework');
+      assert.equal(found.status, 'TODO');
+      assert.equal(found.attachments.length, 1, 'student can download the question paper');
+    }),
+
+    step('a student in another class does not see that homework', async () => {
+      ctx.outsider = await registerStudent({
+        fullName: 'Kabir Singh',
+        mobile: '9222200001',
+        classLevel: '9',
+        section: 'C',
+        contact: '9222200002',
+      });
+      const res = await request('GET', '/api/students/homework', { token: ctx.outsider.token });
+      assert.equal(res.status, 200);
+      assert.ok(!res.body.data.homeworks.some((item) => item.id === ctx.homeworkId), 'no cross-class homework');
+    }),
+
+    step('student sends a written answer with a photo of the work', async () => {
+      const form = new FormData();
+      form.append('answer', 'A plant needs water, air and sunlight to grow.');
+      form.append('files', new Blob(['fake image bytes'], { type: 'image/png' }), 'notebook.png');
+      const res = await request('POST', `/api/students/homework/${ctx.homeworkId}/submit`, {
+        token: ctx.student.token,
+        form,
+      });
+      assert.equal(res.status, 201, JSON.stringify(res.body).slice(0, 300));
+      assert.equal(res.body.data.isLate, false);
+      ctx.submissionId = res.body.data.submissionId;
       assert.ok(ctx.submissionId, 'submission id returned');
-      assert.equal(res.body.data.isLate ?? false, false);
     }),
 
-    step('submitted homework appears in the student history and teacher queue', async () => {
-      const mine = await request('GET', '/api/submissions/my?limit=50', { token: ctx.student.token });
+    step('the sent answer appears on the student page and in the teacher list', async () => {
+      const mine = await request('GET', `/api/students/homework/${ctx.homeworkId}`, { token: ctx.student.token });
       assert.equal(mine.status, 200);
-      assert.ok(
-        mine.body.data.items.some((item) => item.id === ctx.submissionId),
-        'submission listed in student history'
-      );
+      assert.equal(mine.body.data.homework.status, 'SUBMITTED');
+      assert.match(mine.body.data.homework.myAnswer, /plant needs water/);
+      assert.equal(mine.body.data.homework.myFiles.length, 1);
 
-      const queue = await request('GET', '/api/submissions/pending?limit=50', { token: ctx.teacher.token });
-      assert.equal(queue.status, 200);
-      const queueItems = queue.body.data.items || queue.body.data.submissions || [];
-      assert.ok(
-        queueItems.some((item) => item.id === ctx.submissionId),
-        'submission listed for evaluation'
-      );
+      const detail = await request('GET', `/api/teachers/homework/${ctx.homeworkId}`, { token: ctx.teacher.token });
+      assert.equal(detail.status, 200);
+      const row = detail.body.data.students.find((item) => item.name === 'Riya Patel');
+      assert.ok(row, 'student listed for the class');
+      assert.equal(row.submissionId, ctx.submissionId);
+      assert.equal(row.className, 'Class 7 B');
+      assert.equal(row.files.length, 1, 'uploaded photo visible to the teacher');
     }),
 
-    step('teacher cannot award more marks than the maximum', async () => {
-      const res = await request('PUT', `/api/evaluations/${ctx.submissionId}`, {
+    step('marks above the maximum are rejected', async () => {
+      const res = await request('POST', `/api/teachers/submissions/${ctx.submissionId}/grade`, {
         token: ctx.teacher.token,
-        body: { marks: 999, comments: 'Out of range', publish: true },
+        body: { marks: 21, comment: 'Too many' },
       });
-      assert.ok([400, 422].includes(res.status), 'marks above maximum are rejected');
+      assert.equal(res.status, 400, `expected 400, got ${res.status}`);
     }),
 
-    step('teacher saves a draft evaluation, then publishes the marks', async () => {
-      const draft = await request('PUT', `/api/evaluations/${ctx.submissionId}`, {
+    step('teacher saves marks and the student sees them with a percentage', async () => {
+      const res = await request('POST', `/api/teachers/submissions/${ctx.submissionId}/grade`, {
         token: ctx.teacher.token,
-        body: { marks: 21, comments: 'Draft feedback', publish: false },
+        body: { marks: 18, comment: 'Good work, write a little more next time.' },
       });
-      assert.equal(draft.status, 200, JSON.stringify(draft.body).slice(0, 300));
+      assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 300));
 
-      const hidden = await request('GET', '/api/students/results', { token: ctx.student.token });
-      assert.equal(hidden.status, 200);
-      assert.ok(
-        !hidden.body.data.results.some((row) => row.submissionId === ctx.submissionId),
-        'draft marks stay hidden from the student'
-      );
+      const results = await request('GET', '/api/students/results', { token: ctx.student.token });
+      assert.equal(results.status, 200);
+      const row = results.body.data.results.find((item) => item.id === ctx.homeworkId);
+      assert.ok(row, 'result visible to the student');
+      assert.equal(row.marks, 18);
+      assert.equal(row.maxMarks, 20);
+      assert.match(row.comment, /Good work/);
+      assert.equal(results.body.data.summary.percentage, 90, 'percentage uses checked homework only');
+    }),
 
-      const published = await request('PUT', `/api/evaluations/${ctx.submissionId}`, {
-        token: ctx.teacher.token,
-        body: { marks: 21, comments: 'Well structured answers.', publish: true },
+    step('another student cannot download this submission file', async () => {
+      const detail = await request('GET', `/api/students/homework/${ctx.homeworkId}`, { token: ctx.student.token });
+      const file = detail.body.data.homework.myFiles[0];
+      const res = await request('GET', file.url, { token: ctx.outsider.token });
+      assert.ok([403, 404].includes(res.status), `expected 403/404, got ${res.status}`);
+
+      const owner = await request('GET', file.url, { token: ctx.student.token });
+      assert.equal(owner.status, 200);
+      assert.ok(owner.body.length > 0, 'owner receives the file bytes');
+    }),
+
+    step('roles cannot reach each other’s modules', async () => {
+      const adminArea = await request('GET', '/api/admin/overview', { token: ctx.student.token });
+      assert.equal(adminArea.status, 403);
+      const teacherArea = await request('GET', '/api/teachers/homework', { token: ctx.student.token });
+      assert.equal(teacherArea.status, 403);
+      const studentArea = await request('GET', '/api/students/overview', { token: ctx.teacher.token });
+      assert.equal(studentArea.status, 403);
+    }),
+
+    step('registration rejects duplicate mobiles and invalid input', async () => {
+      const duplicate = await request('POST', '/api/auth/register', {
+        body: { fullName: 'Copy Cat', mobile: '9111100001', classLevel: '7', section: 'B', contact: '9111100002' },
       });
-      assert.equal(published.status, 200);
-
-      const visible = await request('GET', '/api/students/results', { token: ctx.student.token });
-      const row = visible.body.data.results.find((entry) => entry.submissionId === ctx.submissionId);
-      assert.ok(row, 'published result visible to the student');
-      assert.equal(row.obtainedMarks, 21);
-      assert.equal(row.maxMarks, 25);
-      assert.equal(row.comments, 'Well structured answers.');
-    }),
-
-    step('published marks update the student percentage', async () => {
-      const res = await request('GET', '/api/students/performance', { token: ctx.student.token });
-      assert.equal(res.status, 200);
-      assert.ok(res.body.data.marks.evaluatedMax >= 25, 'evaluated maximum includes the new evaluation');
-      assert.ok(res.body.data.marks.percentage > 0);
-    }),
-
-    step('another student cannot read or download this submission', async () => {
-      ctx.other = await login('sara@student.edu', 'Demo@12345');
-      const detail = await request('GET', `/api/submissions/${ctx.submissionId}`, { token: ctx.other.token });
-      assert.ok([403, 404].includes(detail.status), `expected 403/404, got ${detail.status}`);
-
-      const file = await prisma.submissionFile.findFirst({
-        where: { attempt: { submissionId: ctx.submissionId } },
-      });
-      assert.ok(file, 'uploaded file persisted');
-      const download = await request('GET', `/api/files/submission/${file.id}`, { token: ctx.other.token });
-      assert.ok([403, 404].includes(download.status), `expected 403/404 for file, got ${download.status}`);
-    }),
-
-    step('owner downloads their uploaded homework file', async () => {
-      const file = await prisma.submissionFile.findFirst({
-        where: { attempt: { submissionId: ctx.submissionId } },
-      });
-      const res = await request('GET', `/api/files/submission/${file.id}`, { token: ctx.student.token });
-      assert.equal(res.status, 200);
-      assert.ok(res.body.length > 0, 'file bytes returned');
-    }),
-
-    step('evaluation raises a notification for the student', async () => {
-      const res = await request('GET', '/api/notifications?limit=20', { token: ctx.student.token });
-      assert.equal(res.status, 200);
-      assert.ok(res.body.data.items.length > 0, 'notifications exist');
-      assert.ok(res.body.data.unread >= 1, 'unread counter is tracked');
-    }),
-
-    step('student registration accepts only name, mobile, class, section and contact', async () => {
-      const res = await request('POST', '/api/auth/register', {
-        body: { fullName: 'Meera Nair', mobile: '9000000001', classLevel: 'Grade 10', section: 'A', contact: '9000000002' },
-      });
-      assert.equal(res.status, 201, JSON.stringify(res.body).slice(0, 300));
-      const { user, loginId, temporaryPassword } = res.body.data;
-      assert.equal(user.studentProfile.approvalStatus, 'PENDING');
-      assert.equal(user.studentProfile.requestedClass, 'Grade 10');
-      assert.equal(user.studentProfile.requestedSection, 'A');
-      assert.ok(user.studentProfile.admissionNo, 'admission number generated automatically');
-      assert.ok(temporaryPassword && temporaryPassword.length >= 8, 'temporary password issued');
-      assert.equal(loginId, '9000000001');
-      assert.ok(!JSON.stringify(res.body).includes('passwordHash'), 'password hash never exposed');
-      ctx.registered = { mobile: '9000000001', temporaryPassword };
-    }),
-
-    step('registered student signs in with the mobile number and issued password', async () => {
-      const res = await request('POST', '/api/auth/login', {
-        body: { identifier: ctx.registered.mobile, password: ctx.registered.temporaryPassword },
-      });
-      assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 200));
-      assert.equal(res.body.data.user.role, 'STUDENT');
-      ctx.registered.token = res.body.data.token;
-    }),
-
-    step('pending registration cannot see classroom homework before approval', async () => {
-      const res = await request('GET', '/api/assignments?limit=50', { token: ctx.registered.token });
-      if (res.status === 200) {
-        assert.equal(res.body.data.items.length, 0, 'no homework before approval');
-      } else {
-        assert.equal(res.status, 403, `unexpected status ${res.status}`);
-      }
-    }),
-
-    step('registration rejects a duplicate mobile number', async () => {
-      const res = await request('POST', '/api/auth/register', {
-        body: { fullName: 'Duplicate Student', mobile: '9000000001', classLevel: 'Grade 10', section: 'A', contact: '9000000002' },
-      });
-      assert.equal(res.status, 409, JSON.stringify(res.body).slice(0, 200));
-    }),
-
-    step('registration rejects a missing class and an invalid mobile number', async () => {
-      const missingClass = await request('POST', '/api/auth/register', {
-        body: { fullName: 'No Class Student', mobile: '9000000009', section: 'A', contact: '9000000002' },
-      });
-      assert.ok([400, 422].includes(missingClass.status), `missing class -> ${missingClass.status}`);
+      assert.equal(duplicate.status, 409);
 
       const badMobile = await request('POST', '/api/auth/register', {
-        body: { fullName: 'Bad Mobile Student', mobile: 'abc', classLevel: 'Grade 10', section: 'A', contact: '9000000002' },
+        body: { fullName: 'Bad Mobile', mobile: 'abc', classLevel: '7', section: 'B', contact: '9111100002' },
       });
       assert.ok([400, 422].includes(badMobile.status), `invalid mobile -> ${badMobile.status}`);
+
+      const noClass = await request('POST', '/api/auth/register', {
+        body: { fullName: 'No Class', mobile: '9333300001', section: 'B', contact: '9333300002' },
+      });
+      assert.ok([400, 422].includes(noClass.status), `missing class -> ${noClass.status}`);
     }),
 
-    step('reports expose class performance to the admin', async () => {
-      const res = await request('GET', '/api/reports/overview', { token: ctx.admin.token });
-      assert.equal(res.status, 200);
-      assert.ok(res.body.data, 'report payload present');
+    step('admin removes an account and that student can no longer sign in', async () => {
+      const removed = await request('DELETE', `/api/admin/users/${ctx.outsider.user.id}`, { token: ctx.admin.token });
+      assert.equal(removed.status, 200, JSON.stringify(removed.body).slice(0, 200));
+
+      const blocked = await request('POST', '/api/auth/login', {
+        body: { identifier: ctx.outsider.loginId, password: ctx.outsider.temporaryPassword },
+      });
+      assert.ok([401, 403].includes(blocked.status), `removed account login -> ${blocked.status}`);
+    }),
+
+    step('teacher can close homework so answers stop', async () => {
+      const closed = await request('PATCH', `/api/teachers/homework/${ctx.homeworkId}`, {
+        token: ctx.teacher.token,
+        body: { status: 'CLOSED' },
+      });
+      assert.equal(closed.status, 200);
+
+      const form = new FormData();
+      form.append('answer', 'Late answer attempt');
+      const res = await request('POST', `/api/students/homework/${ctx.homeworkId}/submit`, {
+        token: ctx.student.token,
+        form,
+      });
+      assert.equal(res.status, 400, 'closed homework rejects new answers');
     }),
   ];
 
