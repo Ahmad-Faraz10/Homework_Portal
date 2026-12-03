@@ -1,0 +1,356 @@
+// School Assignment & Homework Management Portal
+// Canonical datasource: MySQL 8+ (see README for setup).
+// NOTE: backend/scripts/prisma-prepare.mjs derives schema.sqlite.prisma from this
+// file for local/demo runs; keep this file the single source of truth.
+// Status/role fields are strings validated in backend/src/config/constants.js so
+// the same model definitions work on MySQL and SQLite.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           Int       @id @default(autoincrement())
+  email        String    @unique @db.VarChar(191)
+  passwordHash String    @db.VarChar(191)
+  role         String    @db.VarChar(20) // ADMIN | TEACHER | STUDENT
+  fullName     String    @db.VarChar(120)
+  phone        String?   @db.VarChar(20)
+  status       String    @default("ACTIVE") @db.VarChar(20) // ACTIVE | INACTIVE
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  teacherProfile     TeacherProfile?
+  studentProfile     StudentProfile?
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+  requestedRequests  ClassroomRequest[]   @relation("RequestedBy")
+  reviewedRequests   ClassroomRequest[]   @relation("ReviewedBy")
+  approvedEnrollments StudentEnrollment[] @relation("EnrollmentApprover")
+  approvedStudents   StudentProfile[]     @relation("StudentApprover")
+  createdClassrooms  Classroom[]          @relation("ClassroomCreator")
+
+  @@index([role, status])
+  @@index([status])
+}
+
+model TeacherProfile {
+  id            Int       @id @default(autoincrement())
+  userId        Int       @unique
+  employeeId    String    @unique @db.VarChar(40)
+  qualification String?   @db.VarChar(120)
+  department    String?   @db.VarChar(120)
+  joiningDate   DateTime?
+  bio           String?   @db.Text
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  user          User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  classrooms    Classroom[]
+  classSubjects TeacherClassSubject[]
+  assignments   Assignment[]
+  evaluations   Evaluation[]
+  requests      ClassroomRequest[]
+
+  @@index([employeeId])
+}
+
+model StudentProfile {
+  id                Int       @id @default(autoincrement())
+  userId            Int       @unique
+  admissionNo       String    @unique @db.VarChar(40)
+  rollNo            String?   @db.VarChar(20)
+  mobile            String?   @db.VarChar(20)
+  guardianName      String    @db.VarChar(120)
+  guardianPhone     String    @db.VarChar(20)
+  academicSessionId Int
+  requestedClass    String    @db.VarChar(40)
+  requestedSection  String    @db.VarChar(10)
+  approvalStatus    String    @default("PENDING") @db.VarChar(20) // PENDING | APPROVED | REJECTED
+  rejectionReason   String?   @db.VarChar(255)
+  approvedById      Int?
+  approvedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  academicSession AcademicSession  @relation(fields: [academicSessionId], references: [id])
+  approvedBy    User?              @relation("StudentApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  enrollments   StudentEnrollment[]
+  submissions   Submission[]
+
+  @@index([approvalStatus])
+  @@index([academicSessionId, approvalStatus])
+}
+
+model AcademicSession {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique @db.VarChar(40) // e.g. 2024-2025
+  startDate DateTime
+  endDate   DateTime
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  classrooms Classroom[]
+  students   StudentProfile[]
+}
+
+model Classroom {
+  id                Int      @id @default(autoincrement())
+  name              String   @db.VarChar(40) // e.g. Grade 8
+  section           String   @db.VarChar(10) // e.g. A
+  roomNumber        String?  @db.VarChar(20)
+  capacity          Int?     @default(40)
+  joinCode          String?  @unique @db.VarChar(12)
+  status            String   @default("ACTIVE") @db.VarChar(20) // ACTIVE | INACTIVE
+  academicSessionId Int
+  teacherId         Int
+  createdById       Int?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  academicSession AcademicSession       @relation(fields: [academicSessionId], references: [id])
+  teacher         TeacherProfile        @relation(fields: [teacherId], references: [id])
+  createdBy       User?                 @relation("ClassroomCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  classSubjects   TeacherClassSubject[]
+  enrollments     StudentEnrollment[]
+  assignments     Assignment[]
+  requests        ClassroomRequest[]
+
+  @@unique([name, section, academicSessionId])
+  @@index([teacherId])
+  @@index([academicSessionId, status])
+}
+
+model Subject {
+  id          Int      @id @default(autoincrement())
+  code        String   @unique @db.VarChar(20)
+  name        String   @db.VarChar(80)
+  description String?  @db.VarChar(255)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  classSubjects TeacherClassSubject[]
+  assignments   Assignment[]
+
+  @@index([isActive])
+}
+
+model TeacherClassSubject {
+  id          Int      @id @default(autoincrement())
+  teacherId   Int
+  classroomId Int
+  subjectId   Int
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  teacher   TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  classroom Classroom      @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  subject   Subject        @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([teacherId, classroomId, subjectId])
+  @@index([classroomId, subjectId])
+  @@index([subjectId])
+}
+
+model StudentEnrollment {
+  id          Int       @id @default(autoincrement())
+  studentId   Int
+  classroomId Int
+  status      String    @default("PENDING") @db.VarChar(20) // PENDING | APPROVED | REJECTED
+  note        String?   @db.VarChar(255)
+  approvedById Int?
+  approvedAt  DateTime?
+  requestedAt DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  student    StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  classroom  Classroom      @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  approvedBy User?          @relation("EnrollmentApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@unique([studentId, classroomId])
+  @@index([classroomId, status])
+  @@index([status])
+}
+
+model ClassroomRequest {
+  id              Int       @id @default(autoincrement())
+  teacherId       Int
+  requestedName   String    @db.VarChar(40)
+  requestedSection String   @db.VarChar(10)
+  reason          String?   @db.Text
+  status          String    @default("PENDING") @db.VarChar(20) // PENDING | APPROVED | REJECTED
+  adminNote       String?   @db.VarChar(255)
+  reviewedById    Int?
+  reviewedAt      DateTime?
+  classroomId     Int?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  teacher    TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  reviewedBy User?          @relation("ReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  requestedBy User?         @relation("RequestedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  classroom  Classroom?     @relation(fields: [classroomId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([teacherId, status])
+}
+
+model Assignment {
+  id               Int       @id @default(autoincrement())
+  title            String    @db.VarChar(160)
+  instructions     String    @db.Text
+  classroomId      Int
+  subjectId        Int
+  teacherId        Int
+  maxMarks         Int
+  publishDate      DateTime?
+  dueDate          DateTime
+  allowLate        Boolean   @default(false)
+  allowResubmission Boolean  @default(false)
+  status           String    @default("DRAFT") @db.VarChar(20) // DRAFT | PUBLISHED | CLOSED
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  classroom   Classroom              @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  subject     Subject                @relation(fields: [subjectId], references: [id])
+  teacher     TeacherProfile         @relation(fields: [teacherId], references: [id])
+  attachments AssignmentAttachment[]
+  submissions Submission[]
+
+  @@index([classroomId, status])
+  @@index([teacherId, status])
+  @@index([subjectId])
+  @@index([dueDate])
+}
+
+model AssignmentAttachment {
+  id           Int      @id @default(autoincrement())
+  assignmentId Int
+  fileName     String   @db.VarChar(255)
+  storedName   String   @db.VarChar(255)
+  mimeType     String   @db.VarChar(120)
+  size         Int
+  createdAt    DateTime @default(now())
+
+  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  @@index([assignmentId])
+}
+
+model Submission {
+  id            Int       @id @default(autoincrement())
+  assignmentId  Int
+  studentId     Int
+  status        String    @default("PENDING") @db.VarChar(30)
+  // PENDING | SUBMITTED | LATE | UNDER_REVIEW | EVALUATED | RESUBMISSION_REQUESTED
+  submittedAt   DateTime?
+  isLate        Boolean   @default(false)
+  attemptCount  Int       @default(0)
+  obtainedMarks Int?
+  feedback      String?   @db.Text
+  evaluatedAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  assignment Assignment         @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student    StudentProfile     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  attempts   SubmissionAttempt[]
+
+  @@unique([assignmentId, studentId])
+  @@index([studentId, status])
+  @@index([assignmentId, status])
+}
+
+model SubmissionAttempt {
+  id           Int      @id @default(autoincrement())
+  submissionId Int
+  attemptNo    Int
+  answerText   String?  @db.Text
+  submittedAt  DateTime @default(now())
+  isLate       Boolean  @default(false)
+  status       String   @default("SUBMITTED") @db.VarChar(20) // SUBMITTED | WITHDRAWN
+
+  submission Submission      @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  files      SubmissionFile[]
+  evaluation Evaluation?
+
+  @@unique([submissionId, attemptNo])
+  @@index([submissionId])
+}
+
+model SubmissionFile {
+  id         Int      @id @default(autoincrement())
+  attemptId  Int
+  fileName   String   @db.VarChar(255)
+  storedName String   @db.VarChar(255)
+  mimeType   String   @db.VarChar(120)
+  size       Int
+  createdAt  DateTime @default(now())
+
+  attempt SubmissionAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  @@index([attemptId])
+}
+
+model Evaluation {
+  id           Int       @id @default(autoincrement())
+  attemptId    Int       @unique
+  submissionId Int
+  evaluatorId  Int
+  marks        Int?
+  comments     String?   @db.Text
+  status       String    @default("DRAFT") @db.VarChar(20) // DRAFT | PUBLISHED
+  publishedAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  attempt    SubmissionAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  submission Submission        @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  evaluator  TeacherProfile    @relation(fields: [evaluatorId], references: [id])
+
+  @@index([submissionId])
+  @@index([status])
+  @@index([evaluatorId, status])
+}
+
+model Notification {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  title     String   @db.VarChar(160)
+  message   String   @db.Text
+  type      String   @db.VarChar(40)
+  link      String?  @db.VarChar(255)
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int?
+  action    String   @db.VarChar(80)
+  entity    String   @db.VarChar(60)
+  entityId  String?  @db.VarChar(40)
+  meta      String?  @db.Text
+  ip        String?  @db.VarChar(60)
+  userAgent String?  @db.VarChar(255)
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+}

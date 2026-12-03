@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+.env.local
+*.log
+backend/uploads/*
+!backend/uploads/.gitkeep
+backend/prisma/*.db
+backend/prisma/*.db-journal
+backend/prisma/demo.db
+.DS_Store
+coverage/
