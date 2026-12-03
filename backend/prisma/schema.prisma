@@ -30,7 +30,6 @@ model User {
   studentProfile     StudentProfile?
   notifications      Notification[]
   auditLogs          AuditLog[]
-  requestedRequests  ClassroomRequest[]   @relation("RequestedBy")
   reviewedRequests   ClassroomRequest[]   @relation("ReviewedBy")
   approvedEnrollments StudentEnrollment[] @relation("EnrollmentApprover")
   approvedStudents   StudentProfile[]     @relation("StudentApprover")
@@ -198,7 +197,6 @@ model ClassroomRequest {
 
   teacher    TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
   reviewedBy User?          @relation("ReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
-  requestedBy User?         @relation("RequestedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
   classroom  Classroom?     @relation(fields: [classroomId], references: [id], onDelete: SetNull)
 
   @@index([status])
