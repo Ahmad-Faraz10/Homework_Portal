@@ -263,10 +263,12 @@ model Submission {
   assignment Assignment         @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
   student    StudentProfile     @relation(fields: [studentId], references: [id], onDelete: Cascade)
   attempts   SubmissionAttempt[]
+  evaluations Evaluation[]
 
   @@unique([assignmentId, studentId])
   @@index([studentId, status])
   @@index([assignmentId, status])
+  @@index([studentId, submittedAt])
 }
 
 model SubmissionAttempt {
