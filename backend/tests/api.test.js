@@ -119,6 +119,61 @@ async function main() {
       assert.ok(!serialized.includes('Ahmad@123'), 'no passwords in API output');
     }),
 
+    step('admin teacher actions accept the id returned by the teacher list', async () => {
+      const created = await request('POST', '/api/admin/teachers', {
+        token: ctx.admin.token,
+        body: {
+          fullName: 'Regression Teacher',
+          email: 'regression.teacher@school.edu',
+          employeeId: 'EMP-REG-1',
+          password: 'Teacher@123',
+        },
+      });
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+
+      const list = await request('GET', '/api/admin/teachers?limit=100&search=regression.teacher', { token: ctx.admin.token });
+      assert.equal(list.status, 200);
+      const item = (list.body.data?.items || []).find((row) => row.email === 'regression.teacher@school.edu');
+      assert.ok(item, 'created teacher appears in the list');
+      assert.ok(item.teacherProfile?.id, 'list exposes the teacher profile id');
+
+      // Screens send the row id from this list, which is the user account id.
+      const status = await request('PATCH', `/api/admin/teachers/${item.id}/status`, {
+        token: ctx.admin.token,
+        body: { status: 'INACTIVE' },
+      });
+      assert.equal(status.status, 200, `status by user id -> ${status.status} ${JSON.stringify(status.body)}`);
+
+      const activity = await request('GET', `/api/admin/teachers/${item.id}/activity`, { token: ctx.admin.token });
+      assert.equal(activity.status, 200, `activity by user id -> ${activity.status}`);
+
+      const reset = await request('POST', `/api/admin/teachers/${item.id}/reset-password`, { token: ctx.admin.token });
+      assert.equal(reset.status, 200, `reset by user id -> ${reset.status}`);
+
+      const byProfile = await request('POST', `/api/admin/teachers/${item.teacherProfile.id}/reset-password`, { token: ctx.admin.token });
+      assert.equal(byProfile.status, 200, 'teacher profile id is still accepted');
+
+      await request('PATCH', `/api/admin/teachers/${item.id}/status`, { token: ctx.admin.token, body: { status: 'ACTIVE' } });
+      ctx.regressionTeacher = item;
+    }),
+
+    step('admin can create a classroom with the teacher id from the list', async () => {
+      const session = await prisma.academicSession.findFirst({ where: { isActive: true } });
+      assert.ok(session, 'active session exists');
+
+      const res = await request('POST', '/api/admin/classes', {
+        token: ctx.admin.token,
+        body: {
+          name: 'Grade 12',
+          section: 'C',
+          academicSessionId: session.id,
+          teacherId: ctx.regressionTeacher.id,
+        },
+      });
+      assert.equal(res.status, 201, `classroom with teacher user id -> ${res.status} ${JSON.stringify(res.body)}`);
+      assert.equal(res.body.data.classroom.teacherId, ctx.regressionTeacher.teacherProfile.id, 'classroom stored the teacher profile id');
+    }),
+
     step('teacher logs in and sees an assigned classroom', async () => {
       ctx.teacher = await login('priya.sharma@school.edu', 'Demo@12345');
       assert.equal(ctx.teacher.user.role, 'TEACHER');

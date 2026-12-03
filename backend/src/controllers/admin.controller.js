@@ -13,6 +13,22 @@ const { ROLES, AUDIT_ACTIONS, NOTIFICATION_TYPES, APPROVAL } = require('../confi
 
 const joinCode = () => crypto.randomBytes(3).toString('hex').toUpperCase();
 
+/**
+ * The admin teacher list is built from user rows, so screens send the user id
+ * while teacher records are keyed by TeacherProfile id. Accept either one so a
+ * teacher that exists in the list can never answer "Teacher not found".
+ */
+async function resolveTeacherProfileId(id) {
+  const numeric = Number(id);
+  if (!Number.isInteger(numeric) || numeric <= 0) return null;
+
+  const byProfile = await prisma.teacherProfile.findUnique({ where: { id: numeric }, select: { id: true } });
+  if (byProfile) return byProfile.id;
+
+  const byUser = await prisma.teacherProfile.findUnique({ where: { userId: numeric }, select: { id: true } });
+  return byUser ? byUser.id : null;
+}
+
 /* ---------------------------------- stats --------------------------------- */
 
 const getStats = asyncHandler(async (req, res) => {
@@ -164,8 +180,10 @@ const createTeacher = asyncHandler(async (req, res) => {
 });
 
 const getTeacher = asyncHandler(async (req, res) => {
+  const teacherId = await resolveTeacherProfileId(req.params.id);
+  if (!teacherId) throw ApiError.notFound('Teacher not found. Refresh the list and try again.');
   const teacher = await prisma.teacherProfile.findUnique({
-    where: { id: Number(req.params.id) },
+    where: { id: teacherId },
     include: {
       user: true,
       classrooms: { include: { academicSession: true } },
@@ -187,9 +205,10 @@ const getTeacher = asyncHandler(async (req, res) => {
 });
 
 const updateTeacher = asyncHandler(async (req, res) => {
-  const id = Number(req.params.id);
+  const id = await resolveTeacherProfileId(req.params.id);
+  if (!id) throw ApiError.notFound('Teacher not found. Refresh the list and try again.');
   const teacher = await prisma.teacherProfile.findUnique({ where: { id } });
-  if (!teacher) throw ApiError.notFound('Teacher not found');
+  if (!teacher) throw ApiError.notFound('Teacher not found. Refresh the list and try again.');
   const { fullName, phone, qualification, department, email, employeeId, bio } = req.body;
 
   const user = await prisma.user.update({
@@ -217,9 +236,10 @@ const updateTeacher = asyncHandler(async (req, res) => {
 });
 
 const setTeacherStatus = asyncHandler(async (req, res) => {
-  const id = Number(req.params.id);
+  const id = await resolveTeacherProfileId(req.params.id);
+  if (!id) throw ApiError.notFound('Teacher not found. Refresh the list and try again.');
   const teacher = await prisma.teacherProfile.findUnique({ where: { id } });
-  if (!teacher) throw ApiError.notFound('Teacher not found');
+  if (!teacher) throw ApiError.notFound('Teacher not found. Refresh the list and try again.');
 
   const user = await prisma.user.update({
     where: { id: teacher.userId },
@@ -231,9 +251,10 @@ const setTeacherStatus = asyncHandler(async (req, res) => {
 });
 
 const resetTeacherPassword = asyncHandler(async (req, res) => {
-  const id = Number(req.params.id);
+  const id = await resolveTeacherProfileId(req.params.id);
+  if (!id) throw ApiError.notFound('Teacher not found. Refresh the list and try again.');
   const teacher = await prisma.teacherProfile.findUnique({ where: { id } });
-  if (!teacher) throw ApiError.notFound('Teacher not found');
+  if (!teacher) throw ApiError.notFound('Teacher not found. Refresh the list and try again.');
 
   const temporaryPassword = generateTemporaryPassword();
   await prisma.user.update({ where: { id: teacher.userId }, data: { passwordHash: await hashPassword(temporaryPassword) } });
@@ -243,9 +264,10 @@ const resetTeacherPassword = asyncHandler(async (req, res) => {
 });
 
 const teacherActivity = asyncHandler(async (req, res) => {
-  const id = Number(req.params.id);
+  const id = await resolveTeacherProfileId(req.params.id);
+  if (!id) throw ApiError.notFound('Teacher not found. Refresh the list and try again.');
   const teacher = await prisma.teacherProfile.findUnique({ where: { id } });
-  if (!teacher) throw ApiError.notFound('Teacher not found');
+  if (!teacher) throw ApiError.notFound('Teacher not found. Refresh the list and try again.');
 
   const [logs, assignments] = await Promise.all([
     prisma.auditLog.findMany({ where: { userId: teacher.userId }, orderBy: { createdAt: 'desc' }, take: 25 }),
@@ -401,19 +423,19 @@ const listClassrooms = asyncHandler(async (req, res) => {
 const createClassroom = asyncHandler(async (req, res) => {
   const { name, section, academicSessionId, teacherId, roomNumber, capacity, subjectIds } = req.body;
 
-  const [session, teacher] = await Promise.all([
+  const [session, teacherProfileId] = await Promise.all([
     prisma.academicSession.findUnique({ where: { id: academicSessionId } }),
-    prisma.teacherProfile.findUnique({ where: { id: teacherId } }),
+    resolveTeacherProfileId(teacherId),
   ]);
   if (!session) throw ApiError.badRequest('Academic session not found');
-  if (!teacher) throw ApiError.badRequest('Teacher not found');
+  if (!teacherProfileId) throw ApiError.badRequest('Teacher not found. Refresh the page and pick the teacher again.');
 
   const classroom = await prisma.classroom.create({
     data: {
       name,
       section,
       academicSessionId,
-      teacherId,
+      teacherId: teacherProfileId,
       roomNumber: roomNumber || null,
       capacity: capacity || 40,
       joinCode: joinCode(),
@@ -426,15 +448,15 @@ const createClassroom = asyncHandler(async (req, res) => {
     await Promise.all(
       subjectIds.map((subjectId) =>
         prisma.teacherClassSubject.upsert({
-          where: { teacherId_classroomId_subjectId: { teacherId, classroomId: classroom.id, subjectId } },
+          where: { teacherId_classroomId_subjectId: { teacherId: teacherProfileId, classroomId: classroom.id, subjectId } },
           update: { isActive: true },
-          create: { teacherId, classroomId: classroom.id, subjectId },
+          create: { teacherId: teacherProfileId, classroomId: classroom.id, subjectId },
         })
       )
     );
   }
 
-  recordAudit(req, { action: AUDIT_ACTIONS.CREATE, entity: 'Classroom', entityId: classroom.id, meta: { name, section, teacherId } });
+  recordAudit(req, { action: AUDIT_ACTIONS.CREATE, entity: 'Classroom', entityId: classroom.id, meta: { name, section, teacherId: teacherProfileId } });
   res.status(201).json({ success: true, message: 'Classroom created', data: { classroom } });
 });
 
@@ -457,9 +479,15 @@ const getClassroom = asyncHandler(async (req, res) => {
 });
 
 const updateClassroom = asyncHandler(async (req, res) => {
+  const data = { ...req.body };
+  if (data.teacherId !== undefined) {
+    const teacherProfileId = await resolveTeacherProfileId(data.teacherId);
+    if (!teacherProfileId) throw ApiError.badRequest('Teacher not found. Refresh the page and pick the teacher again.');
+    data.teacherId = teacherProfileId;
+  }
   const classroom = await prisma.classroom.update({
     where: { id: Number(req.params.id) },
-    data: req.body,
+    data,
   });
   recordAudit(req, { action: AUDIT_ACTIONS.UPDATE, entity: 'Classroom', entityId: classroom.id, meta: req.body });
   res.json({ success: true, message: 'Classroom updated', data: { classroom } });
@@ -469,22 +497,22 @@ const assignSubjectTeacher = asyncHandler(async (req, res) => {
   const classroomId = Number(req.params.id);
   const { teacherId, subjectId } = req.body;
 
-  const [classroom, teacher, subject] = await Promise.all([
+  const [classroom, teacherProfileId, subject] = await Promise.all([
     prisma.classroom.findUnique({ where: { id: classroomId } }),
-    prisma.teacherProfile.findUnique({ where: { id: teacherId } }),
+    resolveTeacherProfileId(teacherId),
     prisma.subject.findUnique({ where: { id: subjectId } }),
   ]);
   if (!classroom) throw ApiError.notFound('Classroom not found');
-  if (!teacher) throw ApiError.badRequest('Teacher not found');
+  if (!teacherProfileId) throw ApiError.badRequest('Teacher not found. Refresh the page and pick the teacher again.');
   if (!subject) throw ApiError.badRequest('Subject not found');
 
   const link = await prisma.teacherClassSubject.upsert({
-    where: { teacherId_classroomId_subjectId: { teacherId, classroomId, subjectId } },
+    where: { teacherId_classroomId_subjectId: { teacherId: teacherProfileId, classroomId, subjectId } },
     update: { isActive: true },
-    create: { teacherId, classroomId, subjectId },
+    create: { teacherId: teacherProfileId, classroomId, subjectId },
   });
 
-  recordAudit(req, { action: AUDIT_ACTIONS.CREATE, entity: 'TeacherClassSubject', entityId: link.id, meta: { classroomId, teacherId, subjectId } });
+  recordAudit(req, { action: AUDIT_ACTIONS.CREATE, entity: 'TeacherClassSubject', entityId: link.id, meta: { classroomId, teacherId: teacherProfileId, subjectId } });
   res.status(201).json({ success: true, message: 'Subject teacher assigned', data: { link } });
 });
 

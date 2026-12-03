@@ -47,9 +47,12 @@ export default function AdminTeachers() {
     }
   };
 
+  // The list row is a user account; teacher endpoints are keyed by the teacher profile.
+  const teacherIdOf = (row) => row.teacherProfile?.id ?? row.id;
+
   const toggleStatus = async (row) => {
     try {
-      await apiPatch(`/admin/teachers/${row.id}/status`, { status: row.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' });
+      await apiPatch(`/admin/teachers/${teacherIdOf(row)}/status`, { status: row.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' });
       reload();
     } catch (err) {
       setFlash({ type: 'danger', message: err.message });
@@ -58,7 +61,7 @@ export default function AdminTeachers() {
 
   const resetPassword = async (row) => {
     try {
-      const res = await apiPost(`/admin/teachers/${row.id}/reset-password`, {});
+      const res = await apiPost(`/admin/teachers/${teacherIdOf(row)}/reset-password`, {});
       setFlash({ type: 'info', message: res.message || 'Temporary password generated' });
     } catch (err) {
       setFlash({ type: 'danger', message: err.message });
@@ -67,7 +70,7 @@ export default function AdminTeachers() {
 
   const openActivity = async (row) => {
     try {
-      const result = await apiGet(`/admin/teachers/${row.id}/activity`);
+      const result = await apiGet(`/admin/teachers/${teacherIdOf(row)}/activity`);
       setActivity({
         name: row.fullName,
         rows: result.activities || result.logs || result.items || [],

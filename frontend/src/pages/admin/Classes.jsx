@@ -178,7 +178,7 @@ export default function AdminClasses() {
                 <Form.Label>Class teacher</Form.Label>
                 <Form.Select required value={form.teacherId} onChange={(e) => setForm({ ...form, teacherId: e.target.value })}>
                   <option value="">Select teacher</option>
-                  {teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.fullName}</option>)}
+                  {teachers.map((teacher) => <option key={teacher.id} value={teacher.teacherProfile?.id ?? teacher.id}>{teacher.fullName}</option>)}
                 </Form.Select>
               </Col>
               <Col md={3}><Form.Label>Room</Form.Label><Form.Control maxLength={20} value={form.roomNumber} onChange={(e) => setForm({ ...form, roomNumber: e.target.value })} /></Col>
@@ -239,7 +239,7 @@ export default function AdminClasses() {
                   <Form.Label className="small">Teacher</Form.Label>
                   <Form.Select required value={assign.teacherId} onChange={(e) => setAssign({ ...assign, teacherId: e.target.value })}>
                     <option value="">Select teacher</option>
-                    {teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.fullName}</option>)}
+                    {teachers.map((teacher) => <option key={teacher.id} value={teacher.teacherProfile?.id ?? teacher.id}>{teacher.fullName}</option>)}
                   </Form.Select>
                 </Col>
                 <Col md={5}>
