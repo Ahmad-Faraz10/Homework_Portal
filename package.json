@@ -12,6 +12,7 @@
     "prisma:generate": "node backend/scripts/prisma-prepare.mjs",
     "db:push": "node backend/scripts/db-push.mjs",
     "seed": "node backend/prisma/seed.js",
+    "db:clear-people": "node backend/prisma/clear-people.js",
     "db:setup": "node backend/scripts/prisma-prepare.mjs && node backend/scripts/db-push.mjs",
     "build": "node backend/scripts/prisma-prepare.mjs && npm run build --workspace frontend",
     "start": "node backend/src/server.js",

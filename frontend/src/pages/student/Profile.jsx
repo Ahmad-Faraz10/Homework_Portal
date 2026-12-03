@@ -72,7 +72,7 @@ export default function StudentProfile() {
               <Row className="g-2 small">
                 <Col xs={6}><span className="text-muted">Admission number</span><div className="fw-semibold">{student.admissionNo}</div></Col>
                 <Col xs={6}><span className="text-muted">Roll number</span><div className="fw-semibold">{student.rollNo}</div></Col>
-                <Col xs={6}><span className="text-muted">Email</span><div>{student.user?.email}</div></Col>
+                <Col xs={6}><span className="text-muted">Mobile number</span><div>{student.mobile || student.user?.phone || '—'}</div></Col>
                 <Col xs={6}><span className="text-muted">Academic session</span><div>{student.academicSession?.name || '—'}</div></Col>
                 <Col xs={6}><span className="text-muted">Account status</span><div><StatusPill status={student.user?.status} /></div></Col>
                 <Col xs={6}><span className="text-muted">Registered</span><div>{formatDate(student.user?.createdAt)}</div></Col>

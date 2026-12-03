@@ -78,7 +78,7 @@ export default function AdminStudents() {
                   render: (row) => (
                     <div>
                       <div className="fw-semibold">{row.fullName}</div>
-                      <div className="small text-muted">{row.email}</div>
+                      <div className="small text-muted">{row.email || row.mobile || '—'}</div>
                     </div>
                   ),
                 },
@@ -112,7 +112,7 @@ export default function AdminStudents() {
           {detail ? (
             <Row className="g-3">
               <Col md={6}><div className="text-muted small">Full name</div><div className="fw-semibold">{detail.user?.fullName || detail.fullName}</div></Col>
-              <Col md={6}><div className="text-muted small">Email</div><div className="fw-semibold">{detail.user?.email || detail.email}</div></Col>
+              <Col md={6}><div className="text-muted small">Mobile / email</div><div className="fw-semibold">{detail.mobile || detail.user?.mobile || detail.user?.email || '—'}</div></Col>
               <Col md={4}><div className="text-muted small">Admission no</div><div>{detail.admissionNo}</div></Col>
               <Col md={4}><div className="text-muted small">Roll no</div><div>{detail.rollNo || '—'}</div></Col>
               <Col md={4}><div className="text-muted small">Session</div><div>{detail.academicSession?.name || '—'}</div></Col>

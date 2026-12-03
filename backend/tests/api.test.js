@@ -293,6 +293,59 @@ async function main() {
       assert.ok(res.body.data.unread >= 1, 'unread counter is tracked');
     }),
 
+    step('student registration accepts only name, mobile, class, section and contact', async () => {
+      const res = await request('POST', '/api/auth/register', {
+        body: { fullName: 'Meera Nair', mobile: '9000000001', classLevel: 'Grade 10', section: 'A', contact: '9000000002' },
+      });
+      assert.equal(res.status, 201, JSON.stringify(res.body).slice(0, 300));
+      const { user, loginId, temporaryPassword } = res.body.data;
+      assert.equal(user.studentProfile.approvalStatus, 'PENDING');
+      assert.equal(user.studentProfile.requestedClass, 'Grade 10');
+      assert.equal(user.studentProfile.requestedSection, 'A');
+      assert.ok(user.studentProfile.admissionNo, 'admission number generated automatically');
+      assert.ok(temporaryPassword && temporaryPassword.length >= 8, 'temporary password issued');
+      assert.equal(loginId, '9000000001');
+      assert.ok(!JSON.stringify(res.body).includes('passwordHash'), 'password hash never exposed');
+      ctx.registered = { mobile: '9000000001', temporaryPassword };
+    }),
+
+    step('registered student signs in with the mobile number and issued password', async () => {
+      const res = await request('POST', '/api/auth/login', {
+        body: { identifier: ctx.registered.mobile, password: ctx.registered.temporaryPassword },
+      });
+      assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 200));
+      assert.equal(res.body.data.user.role, 'STUDENT');
+      ctx.registered.token = res.body.data.token;
+    }),
+
+    step('pending registration cannot see classroom homework before approval', async () => {
+      const res = await request('GET', '/api/assignments?limit=50', { token: ctx.registered.token });
+      if (res.status === 200) {
+        assert.equal(res.body.data.items.length, 0, 'no homework before approval');
+      } else {
+        assert.equal(res.status, 403, `unexpected status ${res.status}`);
+      }
+    }),
+
+    step('registration rejects a duplicate mobile number', async () => {
+      const res = await request('POST', '/api/auth/register', {
+        body: { fullName: 'Duplicate Student', mobile: '9000000001', classLevel: 'Grade 10', section: 'A', contact: '9000000002' },
+      });
+      assert.equal(res.status, 409, JSON.stringify(res.body).slice(0, 200));
+    }),
+
+    step('registration rejects a missing class and an invalid mobile number', async () => {
+      const missingClass = await request('POST', '/api/auth/register', {
+        body: { fullName: 'No Class Student', mobile: '9000000009', section: 'A', contact: '9000000002' },
+      });
+      assert.ok([400, 422].includes(missingClass.status), `missing class -> ${missingClass.status}`);
+
+      const badMobile = await request('POST', '/api/auth/register', {
+        body: { fullName: 'Bad Mobile Student', mobile: 'abc', classLevel: 'Grade 10', section: 'A', contact: '9000000002' },
+      });
+      assert.ok([400, 422].includes(badMobile.status), `invalid mobile -> ${badMobile.status}`);
+    }),
+
     step('reports expose class performance to the admin', async () => {
       const res = await request('GET', '/api/reports/overview', { token: ctx.admin.token });
       assert.equal(res.status, 200);
