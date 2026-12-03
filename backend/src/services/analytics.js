@@ -25,10 +25,18 @@ async function computeStudentAnalytics(studentProfileId, filters = {}) {
     where.assignment = { classroom: { academicSessionId: filters.academicSessionId } };
   }
 
+  const classroomIds = (
+    await prisma.studentEnrollment.findMany({
+      where: { studentId: studentProfileId, status: 'APPROVED' },
+      select: { classroomId: true },
+    })
+  ).map((enrollment) => enrollment.classroomId);
+
   const [assignments, submissions] = await Promise.all([
     prisma.assignment.findMany({
       where: {
         status: { in: ['PUBLISHED', 'CLOSED'] },
+        classroomId: { in: classroomIds },
         ...(filters.academicSessionId ? { classroom: { academicSessionId: filters.academicSessionId } } : {}),
       },
       include: { subject: true, classroom: true },
