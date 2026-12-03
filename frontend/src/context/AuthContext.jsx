@@ -34,8 +34,8 @@ export function AuthProvider({ children }) {
     loadMe();
   }, [loadMe]);
 
-  const login = useCallback(async (email, password) => {
-    const response = await apiPost('/auth/login', { email, password });
+  const login = useCallback(async (identifier, password) => {
+    const response = await apiPost('/auth/login', { identifier, password });
     const { token, user: loggedIn } = response.data;
     setSession(token, loggedIn);
     setUser(loggedIn);

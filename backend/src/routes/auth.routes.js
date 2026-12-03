@@ -2,26 +2,29 @@
 const { Router } = require('express');
 const controller = require('../controllers/auth.controller');
 const { authenticate } = require('../middleware/auth');
-const { validate, z, email, password, optionalText } = require('../middleware/validate');
+const { validate, z, mobileNumber, password } = require('../middleware/validate');
 const { authLimiter, registerLimiter } = require('../middleware/rateLimit');
 
 const router = Router();
 
 const registerSchema = z.object({
   fullName: z.string().trim().min(3, 'Full name is required').max(120),
-  admissionNo: z.string().trim().min(2, 'Admission number is required').max(40),
-  rollNo: optionalText(20),
-  email,
-  mobile: z.string().trim().regex(/^[0-9+\-\s()]{7,20}$/, 'Enter a valid mobile number'),
-  password,
-  academicSessionId: z.coerce.number().int().positive('Select an academic session'),
-  classLevel: z.string().trim().min(1, 'Select a class').max(40),
-  section: z.string().trim().min(1, 'Select a section').max(10),
-  guardianName: z.string().trim().min(2, 'Guardian name is required').max(120),
-  guardianPhone: z.string().trim().regex(/^[0-9+\-\s()]{7,20}$/, 'Enter a valid guardian contact number'),
+  mobile: mobileNumber,
+  classLevel: z.string().trim().min(1, 'Class is required').max(40),
+  section: z.string().trim().min(1, 'Section is required').max(10),
+  contact: mobileNumber,
 });
 
-const loginSchema = z.object({ email, password: z.string().min(1, 'Password is required') });
+const loginSchema = z
+  .object({
+    identifier: z.string().trim().min(3, 'Enter your email or mobile number').max(120).optional(),
+    email: z.string().trim().min(3).max(120).optional(),
+    password: z.string().min(1, 'Password is required'),
+  })
+  .refine((value) => Boolean(value.identifier || value.email), {
+    message: 'Enter your email or mobile number',
+    path: ['identifier'],
+  });
 const changePasswordSchema = z.object({ currentPassword: z.string().min(1), newPassword: password });
 
 router.post('/register', registerLimiter, validate({ body: registerSchema }), controller.register);

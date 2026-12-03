@@ -5,17 +5,13 @@ import { useAuth } from '../../context/AuthContext.jsx';
 
 const ROLE_HOME = { ADMIN: '/admin', TEACHER: '/teacher', STUDENT: '/student' };
 
-const DEMO_ACCOUNTS = [
-  ['Administrator', 'admin@school.edu', 'Admin@12345'],
-  ['Teacher', 'priya.sharma@school.edu', 'Demo@12345'],
-  ['Student', 'aarav@student.edu', 'Demo@12345'],
-];
+const DEMO_ACCOUNTS = [['Administrator', 'admin@school.edu', 'Admin@12345']];
 
 export default function Login() {
   const { login, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const [form, setForm] = useState({ email: '', password: '' });
+  const [form, setForm] = useState({ identifier: '', password: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -28,7 +24,7 @@ export default function Login() {
     setError('');
     setBusy(true);
     try {
-      const account = await login(form.email.trim(), form.password);
+      const account = await login(form.identifier.trim(), form.password);
       const target = location.state?.from || ROLE_HOME[account.role] || '/';
       navigate(target, { replace: true });
     } catch (err) {
@@ -38,7 +34,7 @@ export default function Login() {
     }
   };
 
-  const fillDemo = (email, password) => setForm({ email, password });
+  const fillDemo = (identifier, password) => setForm({ identifier, password });
 
   return (
     <Container className="py-5">
@@ -52,15 +48,17 @@ export default function Login() {
               {error && <Alert variant="danger" className="py-2 small">{error}</Alert>}
 
               <Form onSubmit={handleSubmit}>
-                <Form.Group className="mb-3" controlId="login-email">
-                  <Form.Label>Email address</Form.Label>
+                <Form.Group className="mb-3" controlId="login-identifier">
+                  <Form.Label>Email or mobile number</Form.Label>
                   <Form.Control
-                    type="email"
+                    type="text"
                     autoComplete="username"
-                    value={form.email}
-                    onChange={(e) => setForm({ ...form, email: e.target.value })}
+                    placeholder="admin@school.edu or 9876543210"
+                    value={form.identifier}
+                    onChange={(e) => setForm({ ...form, identifier: e.target.value })}
                     required
                   />
+                  <Form.Text className="text-muted">Students sign in with the mobile number used at registration.</Form.Text>
                 </Form.Group>
                 <Form.Group className="mb-3" controlId="login-password">
                   <Form.Label>Password</Form.Label>
@@ -89,7 +87,7 @@ export default function Login() {
             <Card.Body>
               <h2 className="h6 fw-semibold mb-2">Demonstration accounts</h2>
               <p className="text-muted small">
-                Seeded demo data. Click an account to fill the form, then sign in.
+                Only the administrator account is seeded. Teachers are created by the admin, and students register themselves.
               </p>
               <div className="d-grid gap-2">
                 {DEMO_ACCOUNTS.map(([role, email, password]) => (
@@ -105,7 +103,7 @@ export default function Login() {
                 ))}
               </div>
               <p className="text-muted small mt-3 mb-0">
-                Change the seeded passwords from Settings before using the portal with real student data.
+                Change the seeded administrator password from Settings before using the portal with real student data.
               </p>
             </Card.Body>
           </Card>

@@ -31,5 +31,9 @@ const password = z
   .regex(/[A-Za-z]/, 'Password must contain a letter')
   .regex(/[0-9]/, 'Password must contain a number');
 const optionalText = (max) => z.string().trim().max(max).optional().or(z.literal('')).transform((v) => v || undefined);
+const mobileNumber = z
+  .string()
+  .trim()
+  .regex(/^[0-9+\-\s()]{7,20}$/, 'Enter a valid mobile number');
 
-module.exports = { z, validate, idParam, email, password, optionalText };
+module.exports = { z, validate, idParam, email, password, optionalText, mobileNumber };
