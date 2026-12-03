@@ -62,7 +62,7 @@ Secure login and a stats dashboard (students, teachers, classrooms, subjects, as
 Sees only the classrooms and subjects they are assigned to. Views enrolled students and approves/rejects their registration requests, requests additional classrooms, publishes homework (title, subject, class, instructions, question attachment, max marks, publish date, deadline, late-submission and resubmission flags), closes assignments, reviews the submission queue, and evaluates homework: opens written answers and uploaded photos/PDFs, awards marks (**validated against maximum marks**), comments, saves drafts, publishes marks and requests corrections.
 
 ### Student
-Self-registers with academic details; the account stays **pending** until a teacher of that classroom approves it, and no homework is visible before approval. Afterwards the student sees their dashboard (assignments, submitted, pending, reviewed, late, overall percentage, recent results and comments), browses homework with filters, submits written answers and multiple photo/PDF attachments with preview, sees late status, and views published results and permanent per-session history with performance charts.
+Registers with **full name, mobile number, class, section and contact number** only. The mobile number becomes the sign-in ID and a one-time temporary password is issued at registration. The account stays **pending** until a teacher of that classroom approves it, and no homework is visible before approval. Afterwards the student sees their dashboard (assignments, submitted, pending, reviewed, late, overall percentage, recent results and comments), browses homework with filters, submits written answers and multiple photo/PDF attachments with preview, sees late status, and views published results and permanent per-session history with performance charts.
 
 ---
 
@@ -102,7 +102,7 @@ DATABASE_URL="mysql://school_user:StrongPassword@localhost:3306/school_portal"
 ```
 ```bash
 npm run db:setup   # prisma generate + db push against MySQL
-npm run seed       # admin + demo teachers/students/classrooms/assignments
+npm run seed       # admin + academic sessions + subjects (no teachers/students)
 npm run dev        # API on :3000, Vite dev server on :5173
 ```
 
@@ -116,23 +116,27 @@ Leave `DATABASE_URL="file:./demo.db"`. The server creates the SQLite schema and 
 | `npm run build` | Generate Prisma client and build the React client |
 | `npm start` | Serve API and built client on `PORT` (default 3000) |
 | `npm test` | End-to-end API scenarios (18 checks) |
-| `npm run seed` | Reset and seed demo data |
+| `npm run seed` | Reset and seed core data: admin, sessions, subjects |
+| `npm run db:clear-people` | Delete every teacher and student, keeping admin, sessions and subjects |
+| `SEED_DEMO_DATA=true npm run seed` | Seed the full demo school (teachers, classrooms, students, marks) |
 | `npm run db:setup` | Prisma generate + push schema |
 
 ---
 
 ## 7. Demo accounts
 
-| Role | Email | Password |
+| Role | Login | Password |
 | --- | --- | --- |
 | Admin | `admin@school.edu` | `Admin@12345` |
-| Teacher | `priya.sharma@school.edu` | `Demo@12345` |
-| Teacher | `rahul.verma@school.edu` | `Demo@12345` |
-| Student | `aarav@student.edu` | `Demo@12345` |
-| Student | `sara@student.edu` | `Demo@12345` |
-| Student (pending approval) | `imran@student.edu` | `Demo@12345` |
 
-Change these before any real deployment, and set `SEED_DEMO_DATA="false"` for production.
+The default seed creates **no teachers and no students**: the portal starts empty so the admin adds real staff and students register themselves.
+
+- Create teacher accounts in **Admin → Teachers**; the admin sets the password.
+- Students register at `/register` with only **full name, mobile number, class, section and contact**. The mobile number becomes the sign-in ID and the portal issues a one-time temporary password. The account stays pending until a class teacher approves it.
+- For a populated demo school (two teachers, two classrooms, five students, assignments and published marks) run `SEED_DEMO_DATA=true npm run seed`; demo logins are then `priya.sharma@school.edu` / `Demo@12345` (teacher) and `aarav@student.edu` / `Demo@12345` (student).
+- `npm run db:clear-people` removes every teacher and student plus their dependent records from an existing database.
+
+Change the admin password before any real deployment, and leave `SEED_DEMO_DATA` unset in production.
 
 ---
 
