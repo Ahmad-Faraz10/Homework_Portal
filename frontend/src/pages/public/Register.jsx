@@ -33,7 +33,7 @@ export default function Register() {
         contact: form.contact.trim(),
       });
       setResult({
-        message: response.message || 'Registration submitted.',
+        message: response.message || 'Welcome! You can sign in now.',
         loginId: response.data?.loginId,
         temporaryPassword: response.data?.temporaryPassword,
       });
@@ -53,7 +53,7 @@ export default function Register() {
             <Card.Body className="p-4">
               <h1 className="h4 fw-bold mb-1">Student registration</h1>
               <p className="text-muted small mb-4">
-                Enter your details once. Your class teacher must approve the request before homework and marks become visible.
+                Only five things to fill in. As soon as you finish, the homework for your class is waiting for you.
               </p>
 
               {error && <Alert variant="danger" className="py-2 small">{error}</Alert>}
@@ -64,7 +64,7 @@ export default function Register() {
                   {result.temporaryPassword && (
                     <div className="mb-1">
                       Sign in with mobile number <strong>{result.loginId}</strong> and password{' '}
-                      <code className="fs-6">{result.temporaryPassword}</code>. Change it after your first sign in.
+                      <code className="fs-6">{result.temporaryPassword}</code>. Write it down and keep it safe.
                     </div>
                   )}
                   <Link to="/login" className="alert-link">Go to sign in</Link>
@@ -137,7 +137,7 @@ export default function Register() {
                 </Row>
 
                 <Button type="submit" className="mt-4" disabled={busy}>
-                  {busy ? <><Spinner size="sm" animation="border" className="me-2" />Submitting…</> : 'Submit registration'}
+                  {busy ? <><Spinner size="sm" animation="border" className="me-2" />Joining…</> : 'Join now'}
                 </Button>
                 <Link to="/login" className="btn btn-link">I already have an account</Link>
               </Form>

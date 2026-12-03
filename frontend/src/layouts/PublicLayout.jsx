@@ -46,7 +46,7 @@ export default function PublicLayout() {
           <div className="d-flex gap-3">
             <Link to="/about" className="text-muted text-decoration-none">About</Link>
             <Link to="/contact" className="text-muted text-decoration-none">Contact</Link>
-            <Link to="/login" className="text-muted text-decoration-none">Staff login</Link>
+            <Link to="/login" className="text-muted text-decoration-none">Sign in</Link>
           </div>
         </Container>
       </footer>

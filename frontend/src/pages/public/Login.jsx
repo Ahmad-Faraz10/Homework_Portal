@@ -16,16 +16,16 @@ const ROLE_TABS = [
   {
     key: 'TEACHER',
     label: 'Teacher',
-    hint: 'Use the staff email and password the administrator created for you.',
+    hint: 'Use the staff email and password the administrator gave you.',
     placeholder: 'name@school.edu',
-    help: 'Teacher accounts are created by the administrator in Admin → Teachers.',
+    help: 'Teacher accounts are created by the school administrator.',
   },
   {
     key: 'STUDENT',
     label: 'Student',
-    hint: 'Use the mobile number you registered with and the password issued at registration.',
+    hint: 'Use your mobile number and the password shown after you registered.',
     placeholder: '9876543210',
-    help: 'Students register online; a class teacher must approve the registration before homework is visible.',
+    help: 'Students register in one minute and can open their homework straight away.',
   },
 ];
 
@@ -128,7 +128,7 @@ export default function Login() {
               </Form>
 
               <p className="text-muted small mt-3 mb-0">
-                New student? <Link to="/register">Create a registration request</Link> — a class teacher must approve it.
+                New student? <Link to="/register">Register here</Link> — it only takes a minute.
               </p>
             </Card.Body>
           </Card>
@@ -145,7 +145,7 @@ export default function Login() {
               <ul className="list-unstyled small text-muted mb-0 d-grid gap-2">
                 <li><span className="fw-semibold text-body">Administrator</span> — provisioned by the school.</li>
                 <li><span className="fw-semibold text-body">Teacher</span> — created by the administrator.</li>
-                <li><span className="fw-semibold text-body">Student</span> — self-registers, then a teacher approves.</li>
+                <li><span className="fw-semibold text-body">Student</span> — registers with name and class, then starts.</li>
               </ul>
               <p className="text-muted small mt-3 mb-0">{activeRole.help}</p>
             </Card.Body>
