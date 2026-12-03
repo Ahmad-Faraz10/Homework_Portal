@@ -13,7 +13,7 @@ datasource db {
 
 model User {
   id           Int       @id @default(autoincrement())
-  email        String    @unique
+  email        String?   @unique // optional: students register with a mobile number
   passwordHash String   
   role         String    // ADMIN | TEACHER | STUDENT
   fullName     String   
@@ -62,9 +62,9 @@ model StudentProfile {
   userId            Int       @unique
   admissionNo       String    @unique
   rollNo            String?  
-  mobile            String?  
-  guardianName      String   
-  guardianPhone     String   
+  mobile            String?   @unique // login identifier for students
+  guardianName      String?  
+  guardianPhone     String    // "contact" captured at registration
   academicSessionId Int
   requestedClass    String   
   requestedSection  String   
