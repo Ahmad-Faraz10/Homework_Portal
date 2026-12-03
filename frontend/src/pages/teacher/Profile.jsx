@@ -1,106 +1,71 @@
-import React, { useEffect, useState } from 'react';
-import { Alert, Button, Card, Col, Form, Row } from 'react-bootstrap';
-import { apiGet, apiPatch } from '../../services/api.js';
+import React from 'react';
+import { Card, Col, Row } from 'react-bootstrap';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { apiGet } from '../../services/api.js';
 import useFetch from '../../hooks/useFetch.js';
-import { PageHeader, Loader, ErrorAlert, StatusPill, DataTable, EmptyState } from '../../components/ui.jsx';
+import { ErrorAlert, Loader, PageHeader, StatCard } from '../../components/ui.jsx';
 
 export default function TeacherProfile() {
-  const { data, loading, error, reload } = useFetch(() => apiGet('/teachers/profile'));
-  const [form, setForm] = useState({ fullName: '', phone: '', qualification: '', department: '', bio: '' });
-  const [flash, setFlash] = useState(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (data?.user) {
-      setForm({
-        fullName: data.user.fullName || '',
-        phone: data.user.teacherProfile?.phone || '',
-        qualification: data.user.teacherProfile?.qualification || '',
-        department: data.user.teacherProfile?.department || '',
-        bio: data.user.teacherProfile?.bio || '',
-      });
-    }
-  }, [data]);
-
-  const save = async (event) => {
-    event.preventDefault();
-    setBusy(true);
-    try {
-      const res = await apiPatch('/teachers/profile', form);
-      setFlash({ type: 'success', message: res.message || 'Profile updated' });
-      reload();
-    } catch (err) {
-      setFlash({ type: 'danger', message: err.message });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const user = data?.user;
-  const subjects = data?.subjects || [];
-  const classrooms = data?.classrooms || [];
+  const { user } = useAuth();
+  const { data, loading, error, reload } = useFetch(() => apiGet('/teachers/profile'), []);
 
   return (
     <>
-      <PageHeader title="My profile" subtitle="Keep your contact details and teaching information current." />
-      {flash && <Alert variant={flash.type} dismissible onClose={() => setFlash(null)}>{flash.message}</Alert>}
+      <PageHeader title="My profile" subtitle="Your account and the classes you teach." />
       <ErrorAlert message={error} onRetry={reload} />
-      {loading && !data ? <Loader /> : (
-        <Row className="g-3">
-          <Col lg={5}>
-            <Card>
-              <Card.Header className="bg-white fw-semibold">Account</Card.Header>
-              <Card.Body>
-                <div className="mb-2"><span className="text-muted small">Email</span><div className="fw-semibold">{user?.email}</div></div>
-                <div className="mb-2"><span className="text-muted small">Employee ID</span><div>{user?.teacherProfile?.employeeId || '—'}</div></div>
-                <div className="mb-3"><span className="text-muted small">Account status</span><div><StatusPill status={user?.status} /></div></div>
-                <Form onSubmit={save} className="d-grid gap-3">
-                  <div><Form.Label className="small">Full name</Form.Label><Form.Control required minLength={3} value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} /></div>
-                  <div><Form.Label className="small">Phone</Form.Label><Form.Control maxLength={20} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
-                  <div><Form.Label className="small">Qualification</Form.Label><Form.Control maxLength={120} value={form.qualification} onChange={(e) => setForm({ ...form, qualification: e.target.value })} /></div>
-                  <div><Form.Label className="small">Department</Form.Label><Form.Control maxLength={120} value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} /></div>
-                  <div><Form.Label className="small">Short bio</Form.Label><Form.Control as="textarea" rows={3} maxLength={2000} value={form.bio} onChange={(e) => setForm({ ...form, bio: e.target.value })} /></div>
-                  <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</Button>
-                </Form>
-              </Card.Body>
-            </Card>
-          </Col>
-          <Col lg={7}>
-            <Card>
-              <Card.Header className="bg-white fw-semibold">My subjects</Card.Header>
-              <Card.Body className="p-0">
-                <DataTable
-                  rows={subjects}
-                  empty="No subject assigned yet — ask the administrator"
-                  columns={[
-                    { label: 'Subject', render: (row) => row.subject?.name || row.name || '—' },
-                    { label: 'Code', render: (row) => row.subject?.code || row.code || '—' },
-                    { label: 'Class', render: (row) => (row.classroom ? `${row.classroom.name} · ${row.classroom.section}` : row.classSubject?.classroom ? `${row.classSubject.classroom.name} · ${row.classSubject.classroom.section}` : '—') },
-                  ]}
-                />
-              </Card.Body>
-            </Card>
-            <Card className="mt-3">
-              <Card.Header className="bg-white fw-semibold">My classrooms</Card.Header>
-              <Card.Body>
-                {classrooms.length === 0 ? <EmptyState title="No classroom assigned" hint="Classrooms appear once the admin maps you to one." /> : (
-                  <Row className="g-2">
-                    {classrooms.map((classroom) => (
-                      <Col sm={6} key={classroom.id}>
-                        <div className="border rounded-3 p-3 h-100">
-                          <div className="fw-semibold">{classroom.name} · {classroom.section}</div>
-                          <div className="small text-muted">{classroom.academicSession?.name || ''}</div>
-                          <div className="small mt-1">{classroom._count?.enrollments ?? 0} students</div>
-                        </div>
-                      </Col>
-                    ))}
-                  </Row>
-                )}
-              </Card.Body>
-            </Card>
-          </Col>
-        </Row>
-      )}
+      {loading && <Loader />}
+
+      <Row className="g-3">
+        <Col lg={5}>
+          <Card className="border-0 shadow-sm h-100">
+            <Card.Body>
+              <h2 className="h6 fw-semibold mb-3">Account</h2>
+              <dl className="row mb-0">
+                <dt className="col-5">Name</dt><dd className="col-7 fw-semibold">{user?.fullName}</dd>
+                <dt className="col-5">Employee ID</dt><dd className="col-7">{user?.teacherProfile?.employeeId || '—'}</dd>
+                <dt className="col-5">Email</dt><dd className="col-7">{user?.email || '—'}</dd>
+                <dt className="col-5">Department</dt><dd className="col-7">{user?.teacherProfile?.department || '—'}</dd>
+                <dt className="col-5">Status</dt><dd className="col-7">{user?.status}</dd>
+              </dl>
+            </Card.Body>
+          </Card>
+        </Col>
+
+        <Col lg={7}>
+          <Row className="g-3 mb-3">
+            <Col sm={6}><StatCard label="Homework given" value={data?.homeworkCount ?? 0} icon="📚" /></Col>
+            <Col sm={6}><StatCard label="Classes" value={data?.classes?.length ?? 0} icon="🏫" /></Col>
+          </Row>
+          <Card className="border-0 shadow-sm">
+            <Card.Body>
+              <h2 className="h6 fw-semibold mb-3">My classes</h2>
+              {data?.classes?.length ? (
+                <ul className="list-unstyled mb-0 d-grid gap-2">
+                  {data.classes.map((item) => (
+                    <li key={item.label} className="d-flex justify-content-between border rounded-3 p-2">
+                      <span className="fw-semibold">{item.label}</span>
+                      <span className="text-muted small">{item.studentCount} students</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-muted small mb-0">You have not given homework to any class yet.</p>
+              )}
+
+              <h2 className="h6 fw-semibold mt-4 mb-2">Subjects I teach</h2>
+              {data?.subjects?.length ? (
+                <div className="d-flex flex-wrap gap-2">
+                  {data.subjects.map((subject) => (
+                    <span key={subject} className="badge bg-primary-subtle text-primary">{subject}</span>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-muted small mb-0">No subjects yet.</p>
+              )}
+            </Card.Body>
+          </Card>
+        </Col>
+      </Row>
     </>
   );
 }
