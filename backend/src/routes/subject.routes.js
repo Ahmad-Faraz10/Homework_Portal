@@ -1,10 +1,9 @@
 'use strict';
-const { Router } = require('express');
-const c = require('../controllers/subject.controller');
-const { authenticate } = require('../middleware/auth');
-
-const router = Router();
-router.use(authenticate);
-router.get('/', c.list);
-
+/**
+ * Retired in the simplified portal.
+ *
+ * A teacher types the subject name with the homework; no subject catalogue or
+ * subject-teacher assignment API is needed.
+ */
+const router = require('express').Router();
 module.exports = router;
