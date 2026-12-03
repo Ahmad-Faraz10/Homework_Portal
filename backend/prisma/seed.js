@@ -144,7 +144,7 @@ async function seedDemo() {
           submissionId: (await prisma.submission.findUnique({
             where: { assignmentId_studentId: { assignmentId: homework.id, studentId: student.studentProfile.id } },
           })).id,
-          evaluatorId: teacher.id,
+          evaluatorId: teacher.teacherProfile.id,
           marks: 9,
           comments: 'Very neat work. Well done!',
           status: EVALUATION_STATUS.PUBLISHED,
