@@ -160,7 +160,10 @@ async function seedDemo() {
 async function main() {
   await seedAdmin();
   await activeSession();
-  if (String(process.env.SEED_DEMO_DATA || '').toLowerCase() === 'true') {
+  // env.seedDemoData resolves the documented default (true) so a fresh demo
+  // container always ships the sample teacher, class and homework the README
+  // advertises. Set SEED_DEMO_DATA=false to seed only the admin account.
+  if (env.seedDemoData) {
     await seedDemo();
   }
   await prisma.$disconnect();
