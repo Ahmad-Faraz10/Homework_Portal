@@ -90,7 +90,7 @@ const listTeachers = asyncHandler(async (req, res) => {
       where,
       include: {
         user: true,
-        classSubjects: { include: { classrom: true, subject: true } },
+        classSubjects: { include: { classroom: true, subject: true } },
         _count: { select: { assignments: true, classrooms: true } },
       },
       orderBy: { createdAt: 'desc' },
@@ -108,8 +108,8 @@ const listTeachers = asyncHandler(async (req, res) => {
       classroomCount: teacher._count.classrooms,
       classSubjects: teacher.classSubjects.map((link) => ({
         id: link.id,
-        classroomId: link.classromId,
-        classroom: `${link.classrom.name} - ${link.classrom.section}`,
+        classroomId: link.classroomId,
+        classroom: `${link.classroom.name} - ${link.classroom.section}`,
         subjectId: link.subjectId,
         subject: link.subject.name,
         isActive: link.isActive,
@@ -169,7 +169,7 @@ const getTeacher = asyncHandler(async (req, res) => {
     include: {
       user: true,
       classrooms: { include: { academicSession: true } },
-      classSubjects: { include: { classrom: true, subject: true } },
+      classSubjects: { include: { classroom: true, subject: true } },
       _count: { select: { assignments: true, evaluations: true } },
     },
   });
@@ -251,7 +251,7 @@ const teacherActivity = asyncHandler(async (req, res) => {
     prisma.auditLog.findMany({ where: { userId: teacher.userId }, orderBy: { createdAt: 'desc' }, take: 25 }),
     prisma.assignment.findMany({
       where: { teacherId: id },
-      include: { subject: true, classrom: true, _count: { select: { submissions: true } } },
+      include: { subject: true, classroom: true, _count: { select: { submissions: true } } },
       orderBy: { createdAt: 'desc' },
       take: 15,
     }),
@@ -285,7 +285,7 @@ const listStudents = asyncHandler(async (req, res) => {
       include: {
         user: true,
         academicSession: true,
-        enrollments: { include: { classrom: true } },
+        enrollments: { include: { classroom: true } },
       },
       orderBy: { createdAt: 'desc' },
       skip,
@@ -302,7 +302,7 @@ const listStudents = asyncHandler(async (req, res) => {
       classrooms: student.enrollments.map((enrollment) => ({
         enrollmentId: enrollment.id,
         classroomId: enrollment.classroomId,
-        label: `${enrollment.classrom.name} - ${enrollment.classrom.section}`,
+        label: `${enrollment.classroom.name} - ${enrollment.classroom.section}`,
         status: enrollment.status,
       })),
     },
@@ -318,7 +318,7 @@ const getStudent = asyncHandler(async (req, res) => {
     include: {
       user: true,
       academicSession: true,
-      enrollments: { include: { classrom: { include: { teacher: { include: { user: true } } } } } },
+      enrollments: { include: { classroom: { include: { teacher: { include: { user: true } } } } } },
     },
   });
   if (!student) throw ApiError.notFound('Student not found');
@@ -328,7 +328,7 @@ const getStudent = asyncHandler(async (req, res) => {
     prisma.submission.findMany({
       where: { studentId: id },
       include: {
-        assignment: { include: { subject: true, classrom: true } },
+        assignment: { include: { subject: true, classroom: true } },
         attempts: { include: { evaluation: true }, orderBy: { attemptNo: 'desc' } },
       },
       orderBy: { updatedAt: 'desc' },
@@ -643,7 +643,7 @@ const listAssignments = asyncHandler(async (req, res) => {
     prisma.assignment.findMany({
       where,
       include: {
-        classrom: true,
+        classroom: true,
         subject: true,
         teacher: { include: { user: { select: { fullName: true } } } },
         _count: { select: { submissions: true, attachments: true } },

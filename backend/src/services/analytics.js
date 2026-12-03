@@ -109,7 +109,7 @@ async function computeStudentAnalytics(studentProfileId, filters = {}) {
 
   return {
     totals: {
-      assignaments: totalAssignments,
+      assignments: totalAssignments,
       submitted,
       pending,
       reviewed,
@@ -139,7 +139,7 @@ async function computeStudentAnalytics(studentProfileId, filters = {}) {
 
 /** Class-wise performance: published marks per student. */
 async function computeClassroomAnalytics(classroomId) {
-  const [enrollments, assignaments] = await Promise.all([
+  const [enrollments, assignments] = await Promise.all([
     prisma.studentEnrollment.findMany({
       where: { classroomId, status: 'APPROVED' },
       include: { student: { include: { user: true } } },
@@ -150,9 +150,9 @@ async function computeClassroomAnalytics(classroomId) {
     }),
   ]);
 
-  const submission = assignaments.length
+  const submission = assignments.length
     ? await prisma.submission.findMany({
-        where: { assignmentId: { in: assignaments.map((a) => a.id) } },
+        where: { assignmentId: { in: assignments.map((a) => a.id) } },
         include: { attempts: { include: { evaluation: true } } },
       })
     : [];
@@ -163,7 +163,7 @@ async function computeClassroomAnalytics(classroomId) {
     if (!evaluation) continue;
     const entry = byStudent.get(row.studentId) || { obtained: 0, max: 0, reviewed: 0, late: 0 };
     entry.obtained += evaluation.marks || 0;
-    entry.max += assignaments.find((a) => a.id === row.assignmentId)?.maxMarks || 0;
+    entry.max += assignments.find((a) => a.id === row.assignmentId)?.maxMarks || 0;
     entry.reviewed += 1;
     if (row.isLate) entry.late += 1;
     byStudent.set(row.studentId, entry);
@@ -189,7 +189,7 @@ async function computeClassroomAnalytics(classroomId) {
     ? round2(withMarks.reduce((sum, s) => sum + s.percentage, 0) / withMarks.length)
     : 0;
 
-  return { students, average, assignaments: assignaments.length };
+  return { students, average, assignments: assignments.length };
 }
 
 /** Subject-wise performance, optionally scoped to a classroom or a teacher. */
@@ -199,21 +199,21 @@ async function computeSubjectAnalytics({ classroomId, teacherProfileId } = {}) {
   if (teacherProfileId) where.teacherId = teacherProfileId;
   where.status = { in: ['PUBLISHED', 'CLOSED'] };
 
-  const assignaments = await prisma.assignment.findMany({
+  const assignments = await prisma.assignment.findMany({
     where,
     include: { subject: true, submissions: { include: { attempts: { include: { evaluation: true } } } } },
   });
 
   const map = new Map();
-  for (const assignment of assignaments) {
+  for (const assignment of assignments) {
     const entry = map.get(assignment.subjectId) || {
       subjectId: assignment.subjectId,
       subject: assignment.subject.name,
-      assignaments: 0,
+      assignments: 0,
       obtained: 0,
       max: 0,
     };
-    entry.assignaments += 1;
+    entry.assignments += 1;
     for (const submission of assignment.submissions) {
       const evaluation = publishedEvaluation(submission);
       if (!evaluation) continue;
