@@ -74,7 +74,6 @@ async function main() {
         department: seed.department,
         qualification: seed.qualification,
         joiningDate: new Date('2021-06-15'),
-        approvalStatus: 'APPROVED',
       },
     });
     teachers.push({ user, profile });
