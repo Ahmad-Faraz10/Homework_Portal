@@ -269,14 +269,18 @@ async function main() {
       const detail = await request('GET', `/api/submissions/${ctx.submissionId}`, { token: ctx.other.token });
       assert.ok([403, 404].includes(detail.status), `expected 403/404, got ${detail.status}`);
 
-      const file = await prisma.submissionFile.findFirst({ where: { submissionId: ctx.submissionId } });
+      const file = await prisma.submissionFile.findFirst({
+        where: { attempt: { submissionId: ctx.submissionId } },
+      });
       assert.ok(file, 'uploaded file persisted');
       const download = await request('GET', `/api/files/submission/${file.id}`, { token: ctx.other.token });
       assert.ok([403, 404].includes(download.status), `expected 403/404 for file, got ${download.status}`);
     }),
 
     step('owner downloads their uploaded homework file', async () => {
-      const file = await prisma.submissionFile.findFirst({ where: { submissionId: ctx.submissionId } });
+      const file = await prisma.submissionFile.findFirst({
+        where: { attempt: { submissionId: ctx.submissionId } },
+      });
       const res = await request('GET', `/api/files/submission/${file.id}`, { token: ctx.student.token });
       assert.equal(res.status, 200);
       assert.ok(res.body.length > 0, 'file bytes returned');
