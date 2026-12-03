@@ -1,44 +1,59 @@
 'use strict';
+/**
+ * Serves uploaded question papers and student homework files.
+ *
+ * Files are never public: the token must belong to the teacher who set the
+ * homework, a student in that class, or the admin.
+ */
 const path = require('path');
+const fs = require('fs');
 const prisma = require('../config/db');
 const env = require('../config/env');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { ApiError } = require('../utils/ApiError');
-const { teacherClassroomIds, studentClassroomIds } = require('../services/access');
-const { teacherIdOf } = require('../services/actors');
+const { studentProfileOf } = require('../services/access');
 const { ROLES } = require('../config/constants');
 
-const filePath = (storedName) => path.join(env.uploadDir, path.basename(storedName));
+const uploadDir = path.resolve(env.uploadDir);
 
-const assignmentAttachment = asyncHandler(async (req, res) => {
-  const id = Number(req.params.id);
-  const attachment = await prisma.assignmentAttachment.findUnique({
-    where: { id },
-    include: { assignment: { select: { id: true, classroomId: true, teacherId: true, status: true } } },
+const send = (res, file) => {
+  const full = path.join(uploadDir, path.basename(file.storedName));
+  if (!fs.existsSync(full)) throw ApiError.notFound('This file is no longer available');
+  res.setHeader('Content-Type', file.mimeType);
+  res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(file.fileName)}"`);
+  res.sendFile(full);
+};
+
+const sendAssignmentFile = asyncHandler(async (req, res) => {
+  const file = await prisma.assignmentAttachment.findUnique({
+    where: { id: Number(req.params.id) },
+    include: { assignment: { include: { classroom: true } } },
   });
-  if (!attachment) throw ApiError.notFound('Attachment not found');
+  if (!file) throw ApiError.notFound('File not found');
 
   if (req.user.role === ROLES.TEACHER) {
-    const allowed = await teacherClassroomIds(await teacherIdOf(req));
-    if (!allowed.includes(attachment.assignment.classroomId)) throw ApiError.forbidden('Not authorized for this attachment');
+    if (file.assignment.teacherId !== req.user.teacherProfileId) throw ApiError.forbidden();
   } else if (req.user.role === ROLES.STUDENT) {
-    const allowed = await studentClassroomIds(req.user.studentProfileId);
-    if (!allowed.includes(attachment.assignment.classroomId)) throw ApiError.forbidden('Not authorized for this attachment');
-    if (attachment.assignment.status === 'DRAFT') throw ApiError.forbidden('This assignment is not published yet');
+    const profile = await studentProfileOf(req.user.studentProfileId);
+    const classroom = file.assignment.classroom;
+    const sameClass =
+      classroom && classroom.name === profile.requestedClass && classroom.section === profile.requestedSection;
+    if (!sameClass) throw ApiError.forbidden();
+  } else if (req.user.role !== ROLES.ADMIN) {
+    throw ApiError.forbidden();
   }
 
-  res.download(filePath(attachment.storedName), attachment.fileName);
+  send(res, file);
 });
 
-const submissionFile = asyncHandler(async (req, res) => {
-  const id = Number(req.params.id);
+const sendSubmissionFile = asyncHandler(async (req, res) => {
   const file = await prisma.submissionFile.findUnique({
-    where: { id },
+    where: { id: Number(req.params.id) },
     include: {
       attempt: {
         include: {
           submission: {
-            include: { assignment: { select: { teacherId: true, classroomId: true } } },
+            include: { assignment: true, student: true },
           },
         },
       },
@@ -47,13 +62,15 @@ const submissionFile = asyncHandler(async (req, res) => {
   if (!file) throw ApiError.notFound('File not found');
 
   const submission = file.attempt.submission;
-  if (req.user.role === ROLES.STUDENT) {
-    if (submission.studentId !== req.user.studentProfileId) throw ApiError.forbidden('Not authorized for this file');
-  } else if (req.user.role === ROLES.TEACHER) {
-    if (submission.assignment.teacherId !== (await teacherIdOf(req))) throw ApiError.forbidden('Not authorized for this file');
+  if (req.user.role === ROLES.TEACHER) {
+    if (submission.assignment.teacherId !== req.user.teacherProfileId) throw ApiError.forbidden();
+  } else if (req.user.role === ROLES.STUDENT) {
+    if (submission.studentId !== req.user.studentProfileId) throw ApiError.forbidden();
+  } else if (req.user.role !== ROLES.ADMIN) {
+    throw ApiError.forbidden();
   }
 
-  res.download(filePath(file.storedName), file.fileName);
+  send(res, file);
 });
 
-module.exports = { assignmentAttachment, submissionFile };
+module.exports = { sendAssignmentFile, sendSubmissionFile };
