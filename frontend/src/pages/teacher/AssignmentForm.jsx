@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Card, Col, Form, Row } from 'react-bootstrap';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { apiDelete, apiGet, apiPatch, apiPost } from '../../services/api.js';
+import { apiDelete, apiGet, apiPatch, apiPost, downloadFile } from '../../services/api.js';
 import useFetch from '../../hooks/useFetch.js';
 import { PageHeader, Loader, ErrorAlert } from '../../components/ui.jsx';
 
@@ -64,7 +64,7 @@ export default function TeacherAssignmentForm() {
     if (form.publishDate) fd.append('publishDate', new Date(form.publishDate).toISOString());
     fd.append('allowLate', String(form.allowLate));
     fd.append('allowResubmission', String(form.allowResubmission));
-    files.forEach((file) => fd.append('files', file));
+    files.forEach((file) => fd.append('attachments', file));
     return fd;
   };
 
@@ -155,12 +155,18 @@ export default function TeacherAssignmentForm() {
               <Col md={12}>
                 <Form.Label>Question attachments</Form.Label>
                 <Form.Control type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.txt" onChange={(e) => setFiles(Array.from(e.target.files || []))} />
-                <Form.Text className="text-muted">PDF, images or documents. Up to 5 files, 10 MB each.</Form.Text>
+                <Form.Text className="text-muted">PDF, images or documents. Up to 3 files, 10 MB each.</Form.Text>
                 {attachments.length > 0 && (
                   <ul className="list-unstyled small mt-2 mb-0">
                     {attachments.map((file) => (
                       <li key={file.id} className="d-flex justify-content-between border-bottom py-1">
-                        <a href={file.path || file.url} target="_blank" rel="noreferrer">{file.originalName || file.fileName}</a>
+                        <button
+                          type="button"
+                          className="btn btn-link p-0 small"
+                          onClick={() => downloadFile(`/files/assignment/${file.id}`, file.fileName)}
+                        >
+                          {file.fileName || file.originalName}
+                        </button>
                         {isEdit ? <Button size="sm" variant="outline-danger" onClick={() => removeAttachment(file.id)}>Remove</Button> : null}
                       </li>
                     ))}

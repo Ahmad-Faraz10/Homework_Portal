@@ -51,4 +51,23 @@ export const apiDelete = (url) => api.delete(url).then((r) => r.data);
 
 export const uploadUrl = (path) => path;
 
+/**
+ * Authenticated file download. Protected uploads live behind /api/files/*, so a
+ * plain anchor would be rejected without the bearer token.
+ */
+export const downloadFile = async (url, fallbackName = 'download') => {
+  const response = await api.get(url, { responseType: 'blob' });
+  const disposition = response.headers?.['content-disposition'] || '';
+  const match = /filename\*?="?([^";]+)"?/.exec(disposition);
+  const name = match ? decodeURIComponent(match[1]) : fallbackName;
+  const href = URL.createObjectURL(response.data);
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(href);
+};
+
 export default api;

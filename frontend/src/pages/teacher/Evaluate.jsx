@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Card, Col, Form, Row } from 'react-bootstrap';
 import { Link, useParams } from 'react-router-dom';
-import { apiGet, apiPut } from '../../services/api.js';
+import { apiGet, apiPut, downloadFile } from '../../services/api.js';
 import useFetch from '../../hooks/useFetch.js';
 import { PageHeader, Loader, ErrorAlert, StatusPill, formatDateTime } from '../../components/ui.jsx';
 
@@ -84,7 +84,13 @@ export default function TeacherEvaluate() {
                   <ul className="list-unstyled small mb-0">
                     {files.map((file) => (
                       <li key={file.id} className="d-flex justify-content-between border-bottom py-1">
-                        <a href={file.path || file.url} target="_blank" rel="noreferrer">{file.originalName || file.fileName}</a>
+                        <button
+                          type="button"
+                          className="btn btn-link p-0 small"
+                          onClick={() => downloadFile(`/files/submission/${file.id}`, file.fileName)}
+                        >
+                          {file.fileName}
+                        </button>
                         <span className="text-muted">{file.mimeType || ''}</span>
                       </li>
                     ))}
