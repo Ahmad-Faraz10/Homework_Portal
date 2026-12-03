@@ -213,8 +213,12 @@ const getHomework = asyncHandler(async (req, res) => {
 
 const gradeSubmission = asyncHandler(async (req, res) => {
   const teacherId = req.user.teacherProfileId;
+  const submissionId = Number(req.params.id);
+  if (!Number.isInteger(submissionId) || submissionId <= 0) {
+    throw ApiError.badRequest('That answer was not found');
+  }
   const submission = await prisma.submission.findFirst({
-    where: { id: Number(req.params.id), assignment: { teacherId } },
+    where: { id: submissionId, assignment: { teacherId } },
     include: { assignment: true },
   });
   if (!submission) throw ApiError.notFound('That answer was not found');

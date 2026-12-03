@@ -118,20 +118,20 @@ async function main() {
       assert.equal(res.status, 200);
       const items = res.body.data.items || res.body.data.students;
       assert.ok(items.length >= 1, 'students listed');
-      const row = items.find((item) => item.fullName === 'Aarav Sharma');
+      const row = items.find((item) => item.name === 'Aarav Sharma');
       assert.ok(row, 'seeded student appears');
-      assert.equal(row.className, 'Class 5 A', 'class label is exposed for the admin');
+      assert.equal(row.className, 'Class 5 - A', 'class label is exposed for the admin');
       assert.ok(!JSON.stringify(res.body).includes('passwordHash'), 'no password hashes in the API output');
     }),
 
     step('admin opens one student profile with their results', async () => {
       const list = await request('GET', '/api/admin/students', { token: ctx.admin.token });
       const items = list.body.data.items || list.body.data.students;
-      const row = items.find((item) => item.fullName === 'Aarav Sharma');
+      const row = items.find((item) => item.name === 'Aarav Sharma');
       const res = await request('GET', `/api/admin/students/${row.id}`, { token: ctx.admin.token });
       assert.equal(res.status, 200);
-      assert.equal(res.body.data.student.fullName, 'Aarav Sharma');
-      assert.equal(res.body.data.student.className, 'Class 5 A');
+      assert.equal(res.body.data.student.name, 'Aarav Sharma');
+      assert.equal(res.body.data.student.className, 'Class 5 - A');
       assert.ok(Array.isArray(res.body.data.results), 'academic history returned');
     }),
 
@@ -141,7 +141,7 @@ async function main() {
       const res = await request('GET', '/api/teachers/homework', { token: ctx.teacher.token });
       assert.equal(res.status, 200);
       assert.ok(res.body.data.homeworks.some((item) => item.title === 'Addition practice'), 'homework listed');
-      assert.ok(res.body.data.classes.some((item) => item.label === 'Class 5 A'), 'class listed');
+      assert.ok(res.body.data.classes.some((item) => item.label === 'Class 5 - A'), 'class listed');
     }),
 
     step('teacher gives homework to a class with no admin setup step', async () => {
@@ -159,7 +159,7 @@ async function main() {
       assert.equal(res.status, 201, JSON.stringify(res.body).slice(0, 300));
       const homework = res.body.data.homework;
       assert.equal(homework.status, 'PUBLISHED', 'homework is published immediately');
-      assert.equal(homework.className, 'Class 7 B');
+      assert.equal(homework.className, 'Class 7 - B');
       assert.equal(homework.maxMarks, 20);
       assert.equal(homework.attachments.length, 1, 'question attachment stored');
       ctx.homeworkId = homework.id;
@@ -178,7 +178,7 @@ async function main() {
 
       const res = await request('GET', '/api/students/homework', { token: ctx.student.token });
       assert.equal(res.status, 200);
-      assert.equal(res.body.data.className, 'Class 7 B');
+      assert.equal(res.body.data.className, 'Class 7 - B');
       const found = res.body.data.homeworks.find((item) => item.id === ctx.homeworkId);
       assert.ok(found, 'newly registered student already has the homework');
       assert.equal(found.status, 'TODO');
@@ -224,7 +224,7 @@ async function main() {
       const row = detail.body.data.students.find((item) => item.name === 'Riya Patel');
       assert.ok(row, 'student listed for the class');
       assert.equal(row.submissionId, ctx.submissionId);
-      assert.equal(row.className, 'Class 7 B');
+      assert.equal(row.className, 'Class 7 - B');
       assert.equal(row.files.length, 1, 'uploaded photo visible to the teacher');
     }),
 

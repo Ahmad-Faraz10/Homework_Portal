@@ -36,6 +36,9 @@ const assertPassword = (value) => {
 
 const uniqueSuffix = () => `${Date.now().toString(36).toUpperCase()}${Math.floor(Math.random() * 900 + 100)}`;
 
+/** Easy-to-read password handed to a student who registers with five fields. */
+const temporaryPasswordFor = () => `School${Math.floor(1000 + Math.random() * 9000)}`;
+
 const register = asyncHandler(async (req, res) => {
   const role = String(req.body.role || ROLES.STUDENT).toUpperCase();
   if (![ROLES.STUDENT, ROLES.TEACHER].includes(role)) {
@@ -46,7 +49,9 @@ const register = asyncHandler(async (req, res) => {
   if (fullName.length < 2 || fullName.length > 120) {
     throw ApiError.badRequest('Please write your full name');
   }
-  const passwordHash = await hashPassword(assertPassword(req.body.password));
+  const suppliedPassword = String(req.body.password || '');
+  const temporaryPassword = suppliedPassword ? null : temporaryPasswordFor();
+  const passwordHash = await hashPassword(assertPassword(suppliedPassword || temporaryPassword));
 
   if (role === ROLES.STUDENT) {
     const mobile = assertMobile(req.body.mobile, 'Mobile number');
@@ -87,7 +92,12 @@ const register = asyncHandler(async (req, res) => {
     return res.status(201).json({
       success: true,
       message: `Welcome ${fullName.split(' ')[0]}! Your class is ${classLevel} - ${section}.`,
-      data: { token: signToken(user), user: serializeUser(user) },
+      data: {
+        token: signToken(user),
+        user: serializeUser(user),
+        loginId: mobile,
+        temporaryPassword,
+      },
     });
   }
 
