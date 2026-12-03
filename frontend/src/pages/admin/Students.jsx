@@ -1,100 +1,105 @@
 import React, { useState } from 'react';
-import { Alert, Button, Card, Col, Form, Modal, Row } from 'react-bootstrap';
-import { apiGet, apiPatch } from '../../services/api.js';
+import { Button, Card, Modal } from 'react-bootstrap';
+import { apiDelete, apiGet, apiPatch } from '../../services/api.js';
 import useFetch from '../../hooks/useFetch.js';
-import {
-  PageHeader, DataTable, Loader, ErrorAlert, PaginationBar, StatusPill, formatDate, formatDateTime,
-} from '../../components/ui.jsx';
+import { useToast } from '../../context/ToastContext.jsx';
+import { DataTable, ErrorAlert, Loader, PageHeader, StatCard, StatusPill, formatDate } from '../../components/ui.jsx';
 
+/** Admin sees every student with their name and class, and can remove an account. */
 export default function AdminStudents() {
-  const [page, setPage] = useState(1);
+  const toast = useToast();
   const [search, setSearch] = useState('');
-  const [approvalStatus, setApprovalStatus] = useState('');
+  const [selected, setSelected] = useState(null);
   const [detail, setDetail] = useState(null);
-  const [flash, setFlash] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [busyId, setBusyId] = useState(null);
 
-  const query = new URLSearchParams({ page: String(page), limit: '10' });
-  if (search.trim()) query.set('search', search.trim());
-  if (approvalStatus) query.set('approvalStatus', approvalStatus);
+  const { data, loading, error, reload } = useFetch(() => apiGet('/admin/students'), []);
+  const students = (data?.students || []).filter((student) => {
+    const term = search.trim().toLowerCase();
+    if (!term) return true;
+    return [student.name, student.mobile, student.className, student.contact].filter(Boolean).join(' ').toLowerCase().includes(term);
+  });
 
-  const { data, loading, error, reload } = useFetch(
-    () => apiGet(`/admin/students?${query.toString()}`),
-    [page, search, approvalStatus]
-  );
-  const rows = data?.items || [];
-  const pagination = data?.pagination || { page, limit: 10, total: 0 };
-
-  const openDetail = async (row) => {
+  const openProfile = async (student) => {
+    setSelected(student);
+    setDetail(null);
+    setDetailLoading(true);
     try {
-      const result = await apiGet(`/admin/students/${row.id}`);
-      setDetail(result.student || result);
+      setDetail(await apiGet(`/admin/students/${student.id}`));
     } catch (err) {
-      setFlash({ type: 'danger', message: err.message });
+      toast.error(err.message);
+    } finally {
+      setDetailLoading(false);
     }
   };
 
-  const toggleStatus = async (row) => {
+  const toggleAccount = async (student) => {
+    const removing = student.status === 'ACTIVE';
+    if (removing && !window.confirm(`Remove ${student.name}? They will not be able to sign in.`)) return;
+    setBusyId(student.id);
     try {
-      await apiPatch(`/admin/students/${row.id}/status`, { status: row.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' });
+      const response = removing
+        ? await apiDelete(`/admin/users/${student.id}`)
+        : await apiPatch(`/admin/users/${student.id}/restore`);
+      toast.success(response.message || 'Account updated');
+      setSelected(null);
       reload();
     } catch (err) {
-      setFlash({ type: 'danger', message: err.message });
+      toast.error(err.message);
+    } finally {
+      setBusyId(null);
     }
   };
 
   return (
     <>
-      <PageHeader title="Students" subtitle="Registered students, approval status and academic history." />
-      {flash && <Alert variant={flash.type} dismissible onClose={() => setFlash(null)}>{flash.message}</Alert>}
+      <PageHeader
+        title="Students"
+        subtitle="Every student with their class, mobile number and marks."
+        actions={
+          <input
+            className="form-control form-control-sm"
+            style={{ maxWidth: 240 }}
+            placeholder="Search name or class"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        }
+      />
       <ErrorAlert message={error} onRetry={reload} />
 
-      <Card>
-        <Card.Body>
-          <Row className="g-2 mb-3">
-            <Col md={5}>
-              <Form.Control
-                placeholder="Search by name, email or admission number"
-                value={search}
-                onChange={(event) => { setPage(1); setSearch(event.target.value); }}
-              />
-            </Col>
-            <Col md={3}>
-              <Form.Select value={approvalStatus} onChange={(event) => { setPage(1); setApprovalStatus(event.target.value); }}>
-                <option value="">All approval states</option>
-                <option value="PENDING">Pending</option>
-                <option value="APPROVED">Approved</option>
-                <option value="REJECTED">Rejected</option>
-              </Form.Select>
-            </Col>
-          </Row>
+      <div className="mb-3">
+        <StatCard label="Students" value={students.length} icon="🎒" />
+      </div>
 
-          {loading && !data ? <Loader /> : (
+      <Card className="border-0 shadow-sm">
+        <Card.Body>
+          {loading ? (
+            <Loader />
+          ) : (
             <DataTable
-              rows={rows}
-              empty="No students match this filter"
+              rows={students}
+              empty="No students found"
               columns={[
+                { label: 'Name', render: (row) => <span className="fw-semibold">{row.name}</span> },
+                { label: 'Class', render: (row) => row.className || '—' },
+                { label: 'Mobile', render: (row) => row.mobile || '—' },
+                { label: 'Contact', render: (row) => row.contact || '—' },
+                { label: 'Answers sent', render: (row) => row.submittedCount ?? 0 },
+                { label: 'Status', render: (row) => <StatusPill status={row.status} /> },
                 {
-                  label: 'Student',
+                  label: '',
                   render: (row) => (
-                    <div>
-                      <div className="fw-semibold">{row.fullName}</div>
-                      <div className="small text-muted">{row.email || row.mobile || '—'}</div>
-                    </div>
-                  ),
-                },
-                { label: 'Admission no', render: (row) => row.studentProfile?.admissionNo || '—' },
-                { label: 'Roll no', render: (row) => row.studentProfile?.rollNo || '—' },
-                { label: 'Class', render: (row) => `${row.studentProfile?.requestedClass || '—'} ${row.studentProfile?.requestedSection || ''}` },
-                { label: 'Approval', render: (row) => <StatusPill status={row.studentProfile?.approvalStatus} /> },
-                { label: 'Account', render: (row) => <StatusPill status={row.status} /> },
-                { label: 'Registered', render: (row) => <span className="small">{formatDate(row.createdAt)}</span> },
-                {
-                  label: 'Actions',
-                  render: (row) => (
-                    <div className="d-flex flex-wrap gap-1">
-                      <Button size="sm" variant="outline-primary" onClick={() => openDetail(row)}>Profile</Button>
-                      <Button size="sm" variant={row.status === 'ACTIVE' ? 'outline-danger' : 'outline-success'} onClick={() => toggleStatus(row)}>
-                        {row.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
+                    <div className="d-flex gap-2 justify-content-end">
+                      <Button size="sm" variant="outline-primary" onClick={() => openProfile(row)}>View</Button>
+                      <Button
+                        size="sm"
+                        variant={row.status === 'ACTIVE' ? 'outline-danger' : 'outline-success'}
+                        disabled={busyId === row.id}
+                        onClick={() => toggleAccount(row)}
+                      >
+                        {row.status === 'ACTIVE' ? 'Remove' : 'Restore'}
                       </Button>
                     </div>
                   ),
@@ -102,39 +107,54 @@ export default function AdminStudents() {
               ]}
             />
           )}
-          <PaginationBar page={pagination.page || page} limit={pagination.limit || 10} total={pagination.total || 0} onChange={setPage} />
         </Card.Body>
       </Card>
 
-      <Modal show={Boolean(detail)} onHide={() => setDetail(null)} centered size="lg">
-        <Modal.Header closeButton><Modal.Title className="h5">Student profile</Modal.Title></Modal.Header>
+      <Modal show={Boolean(selected)} onHide={() => setSelected(null)} centered size="lg">
+        <Modal.Header closeButton>
+          <Modal.Title className="h6 mb-0">Student profile</Modal.Title>
+        </Modal.Header>
         <Modal.Body>
-          {detail ? (
-            <Row className="g-3">
-              <Col md={6}><div className="text-muted small">Full name</div><div className="fw-semibold">{detail.user?.fullName || detail.fullName}</div></Col>
-              <Col md={6}><div className="text-muted small">Mobile / email</div><div className="fw-semibold">{detail.mobile || detail.user?.mobile || detail.user?.email || '—'}</div></Col>
-              <Col md={4}><div className="text-muted small">Admission no</div><div>{detail.admissionNo}</div></Col>
-              <Col md={4}><div className="text-muted small">Roll no</div><div>{detail.rollNo || '—'}</div></Col>
-              <Col md={4}><div className="text-muted small">Session</div><div>{detail.academicSession?.name || '—'}</div></Col>
-              <Col md={6}><div className="text-muted small">Guardian</div><div>{detail.guardianName} · {detail.guardianPhone}</div></Col>
-              <Col md={6}><div className="text-muted small">Approval</div><div><StatusPill status={detail.approvalStatus} /></div></Col>
-              <Col md={12}>
-                <div className="text-muted small mb-1">Classroom enrolments</div>
-                {(detail.enrollments || []).length === 0 ? <div className="small text-muted">No enrolments recorded.</div> : (
-                  <ul className="list-unstyled small mb-0">
-                    {(detail.enrollments || []).map((enrollment) => (
-                      <li key={enrollment.id} className="d-flex justify-content-between border-bottom py-1">
-                        <span>{enrollment.classroom?.name} {enrollment.classroom?.section} · {enrollment.classroom?.academicSession?.name}</span>
-                        <StatusPill status={enrollment.status} />
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Col>
-              <Col md={12}><div className="text-muted small">Last login</div><div className="small">{formatDateTime(detail.user?.lastLoginAt)}</div></Col>
-            </Row>
-          ) : <Loader />}
+          {detailLoading && <Loader />}
+          {!detailLoading && detail && (
+            <>
+              <dl className="row mb-3">
+                <dt className="col-5 col-sm-4">Name</dt><dd className="col-7 col-sm-8 fw-semibold">{detail.student.name}</dd>
+                <dt className="col-5 col-sm-4">Class</dt><dd className="col-7 col-sm-8">{detail.student.className || '—'}</dd>
+                <dt className="col-5 col-sm-4">Mobile</dt><dd className="col-7 col-sm-8">{detail.student.mobile || '—'}</dd>
+                <dt className="col-5 col-sm-4">Contact</dt><dd className="col-7 col-sm-8">{detail.student.contact || '—'}</dd>
+                <dt className="col-5 col-sm-4">Percentage</dt>
+                <dd className="col-7 col-sm-8">{typeof detail.percentage === 'number' ? `${detail.percentage}%` : 'No marks yet'}</dd>
+                <dt className="col-5 col-sm-4">Status</dt><dd className="col-7 col-sm-8"><StatusPill status={detail.student.status} /></dd>
+                <dt className="col-5 col-sm-4">Joined</dt><dd className="col-7 col-sm-8">{formatDate(detail.student.joinedAt)}</dd>
+              </dl>
+              <h3 className="h6 fw-semibold">Homework answers</h3>
+              <DataTable
+                rows={detail.results}
+                empty="This student has not sent any answers yet"
+                columns={[
+                  { label: 'Homework', render: (row) => row.title },
+                  { label: 'Subject', render: (row) => row.subject },
+                  { label: 'Marks', render: (row) => (typeof row.marks === 'number' ? `${row.marks} / ${row.maxMarks}` : '—') },
+                  { label: 'Status', render: (row) => <StatusPill status={row.status} /> },
+                  { label: 'Sent', render: (row) => formatDate(row.submittedAt) },
+                ]}
+              />
+            </>
+          )}
         </Modal.Body>
+        <Modal.Footer>
+          {selected && (
+            <Button
+              variant={selected.status === 'ACTIVE' ? 'danger' : 'success'}
+              disabled={busyId === selected.id}
+              onClick={() => toggleAccount(selected)}
+            >
+              {selected.status === 'ACTIVE' ? 'Remove account' : 'Restore account'}
+            </Button>
+          )}
+          <Button variant="secondary" onClick={() => setSelected(null)}>Close</Button>
+        </Modal.Footer>
       </Modal>
     </>
   );

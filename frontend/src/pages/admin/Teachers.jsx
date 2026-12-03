@@ -1,83 +1,54 @@
 import React, { useState } from 'react';
-import { Alert, Button, Card, Col, Form, Modal, Row } from 'react-bootstrap';
-import { apiGet, apiPatch, apiPost } from '../../services/api.js';
+import { Button, Card, Modal, Spinner } from 'react-bootstrap';
+import { apiDelete, apiGet, apiPatch } from '../../services/api.js';
 import useFetch from '../../hooks/useFetch.js';
-import {
-  PageHeader, DataTable, Loader, ErrorAlert, PaginationBar, StatusPill, formatDate, formatDateTime,
-} from '../../components/ui.jsx';
+import { useToast } from '../../context/ToastContext.jsx';
+import { DataTable, ErrorAlert, Loader, PageHeader, StatusPill, formatDate } from '../../components/ui.jsx';
 
-const EMPTY = {
-  fullName: '', email: '', employeeId: '', phone: '', qualification: '', department: '', password: '',
-};
-
+/** Admin can look at a teacher profile and remove the account. Nothing else. */
 export default function AdminTeachers() {
-  const [page, setPage] = useState(1);
+  const toast = useToast();
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
-  const [form, setForm] = useState(EMPTY);
-  const [showForm, setShowForm] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [flash, setFlash] = useState(null);
-  const [activity, setActivity] = useState(null);
+  const [selected, setSelected] = useState(null);
+  const [detail, setDetail] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [busyId, setBusyId] = useState(null);
 
-  const query = new URLSearchParams({ page: String(page), limit: '10' });
-  if (search.trim()) query.set('search', search.trim());
-  if (status) query.set('status', status);
+  const { data, loading, error, reload } = useFetch(() => apiGet('/admin/teachers'), []);
+  const teachers = (data?.teachers || []).filter((teacher) => {
+    const term = search.trim().toLowerCase();
+    if (!term) return true;
+    return [teacher.name, teacher.email, teacher.employeeId].filter(Boolean).join(' ').toLowerCase().includes(term);
+  });
 
-  const { data, loading, error, reload } = useFetch(() => apiGet(`/admin/teachers?${query.toString()}`), [page, search, status]);
-  const rows = data?.items || [];
-  const pagination = data?.pagination || { page, limit: 10, total: 0 };
-
-  const create = async (event) => {
-    event.preventDefault();
-    setBusy(true);
-    setFlash(null);
+  const openProfile = async (teacher) => {
+    setSelected(teacher);
+    setDetail(null);
+    setDetailLoading(true);
     try {
-      const payload = { ...form };
-      if (!payload.password) delete payload.password;
-      const res = await apiPost('/admin/teachers', payload);
-      setFlash({ type: 'success', message: res.message || 'Teacher account created' });
-      setShowForm(false);
-      setForm(EMPTY);
-      reload();
+      setDetail(await apiGet(`/admin/teachers/${teacher.id}`));
     } catch (err) {
-      setFlash({ type: 'danger', message: err.message });
+      toast.error(err.message);
     } finally {
-      setBusy(false);
+      setDetailLoading(false);
     }
   };
 
-  // The list row is a user account; teacher endpoints are keyed by the teacher profile.
-  const teacherIdOf = (row) => row.teacherProfile?.id ?? row.id;
-
-  const toggleStatus = async (row) => {
+  const toggleAccount = async (teacher) => {
+    const removing = teacher.status === 'ACTIVE';
+    if (removing && !window.confirm(`Remove ${teacher.name}? They will not be able to sign in.`)) return;
+    setBusyId(teacher.id);
     try {
-      await apiPatch(`/admin/teachers/${teacherIdOf(row)}/status`, { status: row.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' });
+      const response = removing
+        ? await apiDelete(`/admin/users/${teacher.id}`)
+        : await apiPatch(`/admin/users/${teacher.id}/restore`);
+      toast.success(response.message || 'Account updated');
+      setSelected(null);
       reload();
     } catch (err) {
-      setFlash({ type: 'danger', message: err.message });
-    }
-  };
-
-  const resetPassword = async (row) => {
-    try {
-      const res = await apiPost(`/admin/teachers/${teacherIdOf(row)}/reset-password`, {});
-      setFlash({ type: 'info', message: res.message || 'Temporary password generated' });
-    } catch (err) {
-      setFlash({ type: 'danger', message: err.message });
-    }
-  };
-
-  const openActivity = async (row) => {
-    try {
-      const result = await apiGet(`/admin/teachers/${teacherIdOf(row)}/activity`);
-      setActivity({
-        name: row.fullName,
-        rows: result.activities || result.logs || result.items || [],
-        summary: result.summary || null,
-      });
-    } catch (err) {
-      setFlash({ type: 'danger', message: err.message });
+      toast.error(err.message);
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -85,58 +56,45 @@ export default function AdminTeachers() {
     <>
       <PageHeader
         title="Teachers"
-        subtitle="Create faculty accounts, assign access and review activity."
-        actions={<Button variant="primary" onClick={() => setShowForm(true)}>New teacher</Button>}
+        subtitle="Open a profile to see the homework a teacher has given, or remove the account."
+        actions={
+          <input
+            className="form-control form-control-sm"
+            style={{ maxWidth: 240 }}
+            placeholder="Search teacher"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        }
       />
-      {flash && <Alert variant={flash.type} dismissible onClose={() => setFlash(null)}>{flash.message}</Alert>}
       <ErrorAlert message={error} onRetry={reload} />
-
-      <Card>
+      <Card className="border-0 shadow-sm">
         <Card.Body>
-          <Row className="g-2 mb-3">
-            <Col md={5}>
-              <Form.Control
-                placeholder="Search by name, email or employee ID"
-                value={search}
-                onChange={(event) => { setPage(1); setSearch(event.target.value); }}
-              />
-            </Col>
-            <Col md={3}>
-              <Form.Select value={status} onChange={(event) => { setPage(1); setStatus(event.target.value); }}>
-                <option value="">All statuses</option>
-                <option value="ACTIVE">Active</option>
-                <option value="INACTIVE">Inactive</option>
-              </Form.Select>
-            </Col>
-          </Row>
-
-          {loading && !data ? <Loader /> : (
+          {loading ? (
+            <Loader />
+          ) : (
             <DataTable
-              rows={rows}
-              empty="No teachers match this filter"
+              rows={teachers}
+              empty="No teachers found"
               columns={[
-                {
-                  label: 'Teacher',
-                  render: (row) => (
-                    <div>
-                      <div className="fw-semibold">{row.fullName}</div>
-                      <div className="small text-muted">{row.email}</div>
-                    </div>
-                  ),
-                },
-                { label: 'Employee ID', render: (row) => row.teacherProfile?.employeeId || '—' },
-                { label: 'Department', render: (row) => row.teacherProfile?.department || '—' },
+                { label: 'Name', render: (row) => <span className="fw-semibold">{row.name}</span> },
+                { label: 'Email', render: (row) => row.email || '—' },
+                { label: 'Employee ID', render: (row) => row.employeeId || '—' },
+                { label: 'Homework', render: (row) => row.homeworkCount ?? 0 },
                 { label: 'Status', render: (row) => <StatusPill status={row.status} /> },
-                { label: 'Last login', render: (row) => <span className="small text-muted">{formatDateTime(row.lastLoginAt)}</span> },
-                { label: 'Joined', render: (row) => <span className="small">{formatDate(row.createdAt)}</span> },
+                { label: 'Joined', render: (row) => formatDate(row.joinedAt) },
                 {
-                  label: 'Actions',
+                  label: '',
                   render: (row) => (
-                    <div className="d-flex flex-wrap gap-1">
-                      <Button size="sm" variant="outline-secondary" onClick={() => openActivity(row)}>Activity</Button>
-                      <Button size="sm" variant="outline-primary" onClick={() => resetPassword(row)}>Reset password</Button>
-                      <Button size="sm" variant={row.status === 'ACTIVE' ? 'outline-danger' : 'outline-success'} onClick={() => toggleStatus(row)}>
-                        {row.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
+                    <div className="d-flex gap-2 justify-content-end">
+                      <Button size="sm" variant="outline-primary" onClick={() => openProfile(row)}>View</Button>
+                      <Button
+                        size="sm"
+                        variant={row.status === 'ACTIVE' ? 'outline-danger' : 'outline-success'}
+                        disabled={busyId === row.id}
+                        onClick={() => toggleAccount(row)}
+                      >
+                        {row.status === 'ACTIVE' ? 'Remove' : 'Restore'}
                       </Button>
                     </div>
                   ),
@@ -144,48 +102,54 @@ export default function AdminTeachers() {
               ]}
             />
           )}
-          <PaginationBar page={pagination.page || page} limit={pagination.limit || 10} total={pagination.total || 0} onChange={setPage} />
         </Card.Body>
       </Card>
 
-      <Modal show={showForm} onHide={() => setShowForm(false)} centered size="lg">
-        <Form onSubmit={create}>
-          <Modal.Header closeButton><Modal.Title className="h5">Create teacher account</Modal.Title></Modal.Header>
-          <Modal.Body>
-            <Row className="g-3">
-              <Col md={6}><Form.Label>Full name</Form.Label><Form.Control required minLength={3} value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} /></Col>
-              <Col md={6}><Form.Label>Employee ID</Form.Label><Form.Control required value={form.employeeId} onChange={(e) => setForm({ ...form, employeeId: e.target.value })} /></Col>
-              <Col md={6}><Form.Label>Email</Form.Label><Form.Control required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Col>
-              <Col md={6}><Form.Label>Phone</Form.Label><Form.Control value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Col>
-              <Col md={6}><Form.Label>Qualification</Form.Label><Form.Control value={form.qualification} onChange={(e) => setForm({ ...form, qualification: e.target.value })} /></Col>
-              <Col md={6}><Form.Label>Department</Form.Label><Form.Control value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} /></Col>
-              <Col md={12}>
-                <Form.Label>Initial password</Form.Label>
-                <Form.Control type="text" placeholder="Leave blank to auto-generate" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-                <Form.Text className="text-muted">The teacher can change this after their first login.</Form.Text>
-              </Col>
-            </Row>
-          </Modal.Body>
-          <Modal.Footer>
-            <Button variant="outline-secondary" onClick={() => setShowForm(false)}>Cancel</Button>
-            <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Creating…' : 'Create teacher'}</Button>
-          </Modal.Footer>
-        </Form>
-      </Modal>
-
-      <Modal show={Boolean(activity)} onHide={() => setActivity(null)} centered size="lg">
-        <Modal.Header closeButton><Modal.Title className="h5">{activity?.name} · activity</Modal.Title></Modal.Header>
-        <Modal.Body className="p-0">
-          <DataTable
-            rows={activity?.rows || []}
-            empty="No recorded activity for this teacher"
-            columns={[
-              { label: 'Action', render: (row) => String(row.action || '').replaceAll('_', ' ') },
-              { label: 'Entity', render: (row) => row.entity || '—' },
-              { label: 'When', render: (row) => <span className="small text-muted">{formatDateTime(row.createdAt)}</span> },
-            ]}
-          />
+      <Modal show={Boolean(selected)} onHide={() => setSelected(null)} centered size="lg">
+        <Modal.Header closeButton>
+          <Modal.Title className="h6 mb-0">Teacher profile</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          {detailLoading && <Loader />}
+          {!detailLoading && detail && (
+            <>
+              <dl className="row mb-3">
+                <dt className="col-5 col-sm-4">Name</dt><dd className="col-7 col-sm-8 fw-semibold">{detail.teacher.name}</dd>
+                <dt className="col-5 col-sm-4">Employee ID</dt><dd className="col-7 col-sm-8">{detail.teacher.employeeId || '—'}</dd>
+                <dt className="col-5 col-sm-4">Email</dt><dd className="col-7 col-sm-8">{detail.teacher.email || '—'}</dd>
+                <dt className="col-5 col-sm-4">Department</dt><dd className="col-7 col-sm-8">{detail.teacher.department || '—'}</dd>
+                <dt className="col-5 col-sm-4">Homework given</dt><dd className="col-7 col-sm-8">{detail.teacher.homeworkCount ?? 0}</dd>
+                <dt className="col-5 col-sm-4">Status</dt><dd className="col-7 col-sm-8"><StatusPill status={detail.teacher.status} /></dd>
+                <dt className="col-5 col-sm-4">Joined</dt><dd className="col-7 col-sm-8">{formatDate(detail.teacher.joinedAt)}</dd>
+              </dl>
+              <h3 className="h6 fw-semibold">Homework given</h3>
+              <DataTable
+                rows={detail.homework}
+                empty="This teacher has not given homework yet"
+                columns={[
+                  { label: 'Title', render: (row) => row.title },
+                  { label: 'Class', render: (row) => row.className },
+                  { label: 'Subject', render: (row) => row.subject },
+                  { label: 'Answers', render: (row) => row.submittedCount ?? 0 },
+                  { label: 'Due', render: (row) => formatDate(row.dueDate) },
+                ]}
+              />
+            </>
+          )}
         </Modal.Body>
+        <Modal.Footer>
+          {selected && (
+            <Button
+              variant={selected.status === 'ACTIVE' ? 'danger' : 'success'}
+              disabled={busyId === selected.id}
+              onClick={() => toggleAccount(selected)}
+            >
+              {busyId === selected.id && <Spinner size="sm" animation="border" className="me-2" />}
+              {selected.status === 'ACTIVE' ? 'Remove account' : 'Restore account'}
+            </Button>
+          )}
+          <Button variant="secondary" onClick={() => setSelected(null)}>Close</Button>
+        </Modal.Footer>
       </Modal>
     </>
   );
