@@ -1,10 +1,15 @@
 'use strict';
 /**
- * Demo seed data for the School Homework Portal.
- * Creates an admin, teachers, subjects, classrooms, students, assignments,
- * submissions and published evaluations so every dashboard has real data.
+ * Seed script for the School Homework Portal.
  *
- * Usage: npm run seed  (runs prisma db push first via `npm run db:setup`)
+ * Core dataset (always): admin account, two academic sessions, four subjects.
+ * Demo dataset (opt-in, SEED_DEMO_DATA=true): teachers, classrooms, students,
+ * assignments, submissions and published evaluations.
+ *
+ * Usage:
+ *   npm run seed                      -> admin + sessions + subjects only
+ *   SEED_DEMO_DATA=true npm run seed  -> full demo school for screenshots/tests
+ *
  * Credentials come from env where provided:
  *   ADMIN_EMAIL / ADMIN_PASSWORD, DEMO_PASSWORD
  */
@@ -58,6 +63,31 @@ async function main() {
     data: { email: ADMIN_EMAIL, passwordHash: adminHash, fullName: 'Portal Administrator', role: 'ADMIN', status: 'ACTIVE' },
   });
 
+  const subjectSeeds = [
+    { code: 'MATH10', name: 'Mathematics', description: 'Algebra, geometry and statistics' },
+    { code: 'SCI10', name: 'Science', description: 'Physics, chemistry and biology' },
+    { code: 'ENG10', name: 'English', description: 'Literature and language skills' },
+    { code: 'HIS10', name: 'History', description: 'World and national history' },
+  ];
+  const subjects = {};
+  for (const seed of subjectSeeds) {
+    subjects[seed.code] = await prisma.subject.create({ data: { ...seed, isActive: true } });
+  }
+
+  // Demo teachers/students are opt-in. The default seed leaves the school empty
+  // so the admin starts from a clean state and students self-register.
+  const demoEnabled = /^(1|true|yes)$/i.test(String(process.env.SEED_DEMO_DATA || ''));
+  if (!demoEnabled) {
+    console.log('Seed complete: core dataset only (no teachers or students).');
+    console.log(`  Admin    : ${ADMIN_EMAIL} / ${ADMIN_PASSWORD}`);
+    console.log('  Teachers : none — create accounts in Admin → Teachers');
+    console.log('  Students : none — students self-register, then a teacher approves them');
+    console.log(`  Sessions : ${session.name} (active), ${previousSession.name}`);
+    console.log(`  Subjects : ${Object.keys(subjects).length}`);
+    console.log('  Full demo school: SEED_DEMO_DATA=true npm run seed');
+    return;
+  }
+
   const teacherSeeds = [
     { fullName: 'Priya Sharma', email: 'priya.sharma@school.edu', employeeId: 'TCH-1001', department: 'Mathematics', qualification: 'M.Sc, B.Ed' },
     { fullName: 'Rahul Verma', email: 'rahul.verma@school.edu', employeeId: 'TCH-1002', department: 'Languages', qualification: 'M.A, B.Ed' },
@@ -77,17 +107,6 @@ async function main() {
       },
     });
     teachers.push({ user, profile });
-  }
-
-  const subjectSeeds = [
-    { code: 'MATH10', name: 'Mathematics', description: 'Algebra, geometry and statistics' },
-    { code: 'SCI10', name: 'Science', description: 'Physics, chemistry and biology' },
-    { code: 'ENG10', name: 'English', description: 'Literature and language skills' },
-    { code: 'HIS10', name: 'History', description: 'World and national history' },
-  ];
-  const subjects = {};
-  for (const seed of subjectSeeds) {
-    subjects[seed.code] = await prisma.subject.create({ data: { ...seed, isActive: true } });
   }
 
   const classroomA = await prisma.classroom.create({
@@ -114,24 +133,24 @@ async function main() {
   });
 
   const studentSeeds = [
-    { fullName: 'Aarav Mehta', email: 'aarav@student.edu', admissionNo: 'ADM-2026-001', rollNo: '10A-01', classroomId: classroomA.id, approval: 'APPROVED' },
-    { fullName: 'Sara Khan', email: 'sara@student.edu', admissionNo: 'ADM-2026-002', rollNo: '10A-02', classroomId: classroomA.id, approval: 'APPROVED' },
-    { fullName: 'Dev Patel', email: 'dev@student.edu', admissionNo: 'ADM-2026-003', rollNo: '10A-03', classroomId: classroomA.id, approval: 'APPROVED' },
-    { fullName: 'Nina Roy', email: 'nina@student.edu', admissionNo: 'ADM-2026-004', rollNo: '9B-01', classroomId: classroomB.id, approval: 'APPROVED' },
-    { fullName: 'Imran Ali', email: 'imran@student.edu', admissionNo: 'ADM-2026-005', rollNo: '10A-04', classroomId: classroomA.id, approval: 'PENDING' },
+    { fullName: 'Aarav Mehta', email: 'aarav@student.edu', mobile: '9876543201', admissionNo: 'ADM-2026-001', rollNo: '10A-01', classroomId: classroomA.id, approval: 'APPROVED' },
+    { fullName: 'Sara Khan', email: 'sara@student.edu', mobile: '9876543202', admissionNo: 'ADM-2026-002', rollNo: '10A-02', classroomId: classroomA.id, approval: 'APPROVED' },
+    { fullName: 'Dev Patel', email: 'dev@student.edu', mobile: '9876543203', admissionNo: 'ADM-2026-003', rollNo: '10A-03', classroomId: classroomA.id, approval: 'APPROVED' },
+    { fullName: 'Nina Roy', email: 'nina@student.edu', mobile: '9876543204', admissionNo: 'ADM-2026-004', rollNo: '9B-01', classroomId: classroomB.id, approval: 'APPROVED' },
+    { fullName: 'Imran Ali', email: 'imran@student.edu', mobile: '9876543205', admissionNo: 'ADM-2026-005', rollNo: '10A-04', classroomId: classroomA.id, approval: 'PENDING' },
   ];
 
   const students = [];
   for (const seed of studentSeeds) {
     const user = await prisma.user.create({
-      data: { email: seed.email, passwordHash, fullName: seed.fullName, role: 'STUDENT', status: 'ACTIVE' },
+      data: { email: seed.email, phone: seed.mobile, passwordHash, fullName: seed.fullName, role: 'STUDENT', status: 'ACTIVE' },
     });
     const profile = await prisma.studentProfile.create({
       data: {
         userId: user.id,
         admissionNo: seed.admissionNo,
         rollNo: seed.rollNo,
-        mobile: '9876543210',
+        mobile: seed.mobile,
         guardianName: `${seed.fullName.split(' ')[1]} Guardian`,
         guardianPhone: '9876500011',
         academicSessionId: session.id,
