@@ -51,12 +51,10 @@ async function bootstrapDemoDatabase() {
     console.log(`[bootstrap] demo database already seeded (${userCount} users)`);
     return;
   }
-  if (!env.seedDemoData) {
-    console.log('[bootstrap] SEED_DEMO_DATA=false - empty demo database left as is');
-    return;
-  }
-
-  console.log('[bootstrap] seeding demo dataset for a fresh database');
+  // seed.js always creates the core dataset (admin, sessions, subjects) and adds
+  // teachers/students only when SEED_DEMO_DATA=true, so a fresh container always
+  // ends up with a working admin login and no invented people.
+  console.log('[bootstrap] seeding core dataset (demo teachers/students only when SEED_DEMO_DATA=true)');
   runNodeScript(path.resolve(__dirname, '../prisma/seed.js'));
 }
 
