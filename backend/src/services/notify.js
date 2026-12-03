@@ -19,15 +19,15 @@ async function notifyMany(userIds, payload) {
   await Promise.all(unique.map((userId) => notify({ ...payload, userId })));
 }
 
-async function notifyTeacherOfClassroom(classromId, payload, excludeUserId) {
-  const classrom = await prisma.classroom.findUnique({
-    where: { id: classromId },
+async function notifyTeacherOfClassroom(classroomId, payload, excludeUserId) {
+  const classroom = await prisma.classroom.findUnique({
+    where: { id: classroomId },
     include: { teacher: true, classSubjects: true },
   });
-  if (!classrom) return;
+  if (!classroom) return;
   const userIds = new Set();
-  if (classrom.teacher?.userId) userIds.add(classrom.teacher.userId);
-  for (const link of classrom.classSubjects || []) {
+  if (classroom.teacher?.userId) userIds.add(classroom.teacher.userId);
+  for (const link of classroom.classSubjects || []) {
     const teacher = await prisma.teacherProfile.findUnique({ where: { id: link.teacherId } });
     if (teacher?.userId) userIds.add(teacher.userId);
   }
