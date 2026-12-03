@@ -16,7 +16,7 @@ const overview = asyncHandler(async (req, res) => {
       prisma.subject.count(),
       prisma.assignment.count(),
       prisma.submission.count(),
-      prisma.teacherProfile.count({ where: { approvalStatus: 'PENDING' } }),
+      prisma.user.count({ where: { role: ROLES.TEACHER, status: 'PENDING' } }),
       prisma.studentProfile.count({ where: { approvalStatus: 'PENDING' } }),
     ]);
 

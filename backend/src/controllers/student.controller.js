@@ -34,7 +34,7 @@ const dashboard = asyncHandler(async (req, res) => {
     prisma.studentEnrollment.findMany({
       where: { studentId },
       include: { classroom: { include: { academicSession: true } } },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { requestedAt: 'desc' },
     }),
   ]);
 
@@ -99,7 +99,7 @@ const classrooms = asyncHandler(async (req, res) => {
         },
       },
     },
-    orderBy: { createdAt: 'desc' },
+    orderBy: { requestedAt: 'desc' },
   });
   res.json({ success: true, data: { enrollments } });
 });
