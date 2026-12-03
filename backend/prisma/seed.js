@@ -19,8 +19,8 @@ const bcrypt = require('bcryptjs');
 
 const prisma = new PrismaClient();
 
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@school.edu';
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Admin@12345';
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'ahmad@school.edu';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Ahmad@123';
 const DEMO_PASSWORD = process.env.DEMO_PASSWORD || 'Demo@12345';
 
 const days = (n) => new Date(Date.now() + n * 24 * 60 * 60 * 1000);

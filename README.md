@@ -127,7 +127,7 @@ Leave `DATABASE_URL="file:./demo.db"`. The server creates the SQLite schema and 
 
 | Role | Login | Password |
 | --- | --- | --- |
-| Admin | `admin@school.edu` | `Admin@12345` |
+| Admin | `ahmad@school.edu` | `Ahmad@123` |
 
 The default seed creates **no teachers and no students**: the portal starts empty so the admin adds real staff and students register themselves.
 

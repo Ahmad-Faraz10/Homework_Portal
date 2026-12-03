@@ -11,8 +11,8 @@
 process.env.NODE_ENV = 'test';
 process.env.DATABASE_URL = process.env.DATABASE_URL || 'file:./test.db';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-not-for-production';
-process.env.ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@school.edu';
-process.env.ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Admin@12345';
+process.env.ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'ahmad@school.edu';
+process.env.ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Ahmad@123';
 process.env.DEMO_PASSWORD = process.env.DEMO_PASSWORD || 'Demo@12345';
 process.env.SEED_DEMO_DATA = 'true';
 
@@ -104,7 +104,7 @@ async function main() {
     }),
 
     step('admin logs in and reads dashboard statistics', async () => {
-      ctx.admin = await login('admin@school.edu', 'Admin@12345');
+      ctx.admin = await login('ahmad@school.edu', 'Ahmad@123');
       assert.equal(ctx.admin.user.role, 'ADMIN');
       const res = await request('GET', '/api/admin/stats', { token: ctx.admin.token });
       assert.equal(res.status, 200);
@@ -116,7 +116,7 @@ async function main() {
       assert.equal(res.status, 200);
       const serialized = JSON.stringify(res.body);
       assert.ok(!serialized.includes('passwordHash'), 'no password hashes in API output');
-      assert.ok(!serialized.includes('Admin@12345'), 'no passwords in API output');
+      assert.ok(!serialized.includes('Ahmad@123'), 'no passwords in API output');
     }),
 
     step('teacher logs in and sees an assigned classroom', async () => {

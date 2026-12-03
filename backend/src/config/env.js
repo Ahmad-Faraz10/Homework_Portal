@@ -35,8 +35,8 @@ const env = {
     .map((value) => value.trim())
     .filter(Boolean),
   admin: {
-    email: process.env.ADMIN_EMAIL || 'admin@school.test',
-    password: process.env.ADMIN_PASSWORD || '',
+    email: process.env.ADMIN_EMAIL || 'ahmad@school.edu',
+    password: process.env.ADMIN_PASSWORD || 'Ahmad@123',
     name: process.env.ADMIN_NAME || 'Portal Administrator',
   },
   seedDemoData: (process.env.SEED_DEMO_DATA || 'true') !== 'false',
