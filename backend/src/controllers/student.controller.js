@@ -1,172 +1,252 @@
 'use strict';
+/**
+ * Student module.
+ *
+ * A student registers with name, mobile, class and section and is signed in
+ * immediately - the homework for that class is already there to open and answer.
+ */
 const prisma = require('../config/db');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { ApiError } = require('../utils/ApiError');
-const { studentIdOf } = require('../services/actors');
-const { computeStudentAnalytics } = require('../services/analytics');
-const { hashPassword, verifyPassword } = require('../utils/password');
-const { recordAudit } = require('../middleware/audit');
-const { AUDIT_ACTIONS } = require('../config/constants');
+const { studentProfileOf, studentHomeworkWhere, studentHomework, homeworkInclude } = require('../services/access');
+const { classLabel } = require('../services/classroom');
+const { serializeHomework, serializeSubmissionFile, serializeUser } = require('../utils/serialize');
+const { ASSIGNMENT_STATUS, SUBMISSION_STATUS } = require('../config/constants');
 
-const studentInclude = {
-  user: { select: { id: true, fullName: true, email: true, phone: true, status: true, lastLoginAt: true, createdAt: true } },
-  academicSession: true,
-  enrollments: {
-    include: {
-      classroom: {
-        include: {
-          academicSession: true,
-          teacher: { include: { user: { select: { fullName: true } } } },
-          classSubjects: { include: { subject: true, teacher: { include: { user: { select: { fullName: true } } } } } },
-        },
-      },
-    },
-  },
+const PROFILE_INCLUDE = { teacherProfile: true, studentProfile: true };
+
+const percentageOf = (items) => {
+  const graded = items.filter((item) => typeof item.marks === 'number');
+  const obtained = graded.reduce((sum, item) => sum + item.marks, 0);
+  const possible = graded.reduce((sum, item) => sum + item.maxMarks, 0);
+  return { graded: graded.length, obtained, possible, percentage: possible > 0 ? Math.round((obtained / possible) * 100) : null };
 };
 
-const dashboard = asyncHandler(async (req, res) => {
-  const studentId = await studentIdOf(req);
-  const analytics = await computeStudentAnalytics(studentId);
-
-  const [notifications, unread, enrollments] = await Promise.all([
-    prisma.notification.findMany({ where: { userId: req.user.id }, orderBy: { createdAt: 'desc' }, take: 5 }),
-    prisma.notification.count({ where: { userId: req.user.id, isRead: false } }),
-    prisma.studentEnrollment.findMany({
-      where: { studentId },
-      include: { classroom: { include: { academicSession: true } } },
-      orderBy: { requestedAt: 'desc' },
+/** All homework for the student's class, with their own answer attached. */
+const homeworkFor = async (profile) => {
+  const [assignments, submissions] = await Promise.all([
+    prisma.assignment.findMany({
+      where: studentHomeworkWhere(profile),
+      include: homeworkInclude,
+      orderBy: [{ dueDate: 'asc' }],
+    }),
+    prisma.submission.findMany({
+      where: { studentId: profile.id },
+      include: { attempts: { orderBy: { attemptNo: 'desc' }, take: 1, include: { files: true } } },
     }),
   ]);
 
+  const byAssignment = new Map(submissions.map((item) => [item.assignmentId, item]));
+
+  return assignments.map((assignment) => {
+    const submission = byAssignment.get(assignment.id);
+    const attempt = submission && submission.attempts[0];
+    const graded = submission && submission.status === SUBMISSION_STATUS.EVALUATED;
+    return serializeHomework(assignment, {
+      submissionId: submission ? submission.id : null,
+      status: submission ? submission.status : 'TODO',
+      submittedAt: submission ? submission.submittedAt : null,
+      isLate: submission ? submission.isLate : false,
+      marks: graded ? submission.obtainedMarks : null,
+      comment: graded ? submission.feedback : null,
+      myAnswer: attempt ? attempt.answerText : null,
+      myFiles: attempt ? attempt.files.map(serializeSubmissionFile) : [],
+      canSubmit: !submission || submission.status === SUBMISSION_STATUS.RESUBMISSION_REQUESTED,
+    });
+  });
+};
+
+const overview = asyncHandler(async (req, res) => {
+  const profile = await studentProfileOf(req.user.studentProfileId);
+  const user = await prisma.user.findUnique({ where: { id: req.user.id }, include: PROFILE_INCLUDE });
+  const items = await homeworkFor(profile);
+
+  const done = items.filter((item) => item.submissionId).length;
+  const todo = items.filter((item) => !item.submissionId);
+  const marks = percentageOf(items);
+  const recentMarks = items
+    .filter((item) => typeof item.marks === 'number')
+    .sort((a, b) => new Date(b.submittedAt || 0) - new Date(a.submittedAt || 0))
+    .slice(0, 5);
+
   res.json({
     success: true,
-    data: { ...analytics, notifications, unreadNotifications: unread, enrollments },
+    data: {
+      user: serializeUser(user),
+      className: classLabel(profile.requestedClass, profile.requestedSection),
+      stats: {
+        total: items.length,
+        done,
+        todo: todo.length,
+        graded: marks.graded,
+        obtained: marks.obtained,
+        possible: marks.possible,
+        percentage: marks.percentage,
+      },
+      todoList: todo.slice(0, 5),
+      recentMarks,
+    },
   });
 });
 
-const profile = asyncHandler(async (req, res) => {
-  const studentId = await studentIdOf(req);
-  const student = await prisma.studentProfile.findUnique({ where: { id: studentId }, include: studentInclude });
-  if (!student) throw ApiError.notFound('Student profile not found');
-  res.json({ success: true, data: { student } });
+const listHomework = asyncHandler(async (req, res) => {
+  const profile = await studentProfileOf(req.user.studentProfileId);
+  const items = await homeworkFor(profile);
+  res.json({
+    success: true,
+    data: {
+      className: classLabel(profile.requestedClass, profile.requestedSection),
+      homeworks: items,
+    },
+  });
 });
 
-const updateProfile = asyncHandler(async (req, res) => {
-  const studentId = await studentIdOf(req);
-  const { fullName, phone, parentName, parentContact } = req.body;
+const getHomework = asyncHandler(async (req, res) => {
+  const profile = await studentProfileOf(req.user.studentProfileId);
+  const assignment = await studentHomework(profile, req.params.id);
+  const submission = await prisma.submission.findUnique({
+    where: { assignmentId_studentId: { assignmentId: assignment.id, studentId: profile.id } },
+    include: { attempts: { orderBy: { attemptNo: 'desc' }, take: 1, include: { files: true } } },
+  });
+  const attempt = submission && submission.attempts[0];
+  const graded = submission && submission.status === SUBMISSION_STATUS.EVALUATED;
 
-  const updated = await prisma.$transaction(async (tx) => {
-    if (fullName || phone) {
-      await tx.user.update({
-        where: { id: req.user.id },
-        data: { ...(fullName ? { fullName } : {}), ...(phone !== undefined ? { phone } : {}) },
-      });
-    }
-    return tx.studentProfile.update({
-      where: { id: studentId },
+  res.json({
+    success: true,
+    data: {
+      homework: serializeHomework(assignment, {
+        submissionId: submission ? submission.id : null,
+        status: submission ? submission.status : 'TODO',
+        submittedAt: submission ? submission.submittedAt : null,
+        isLate: submission ? submission.isLate : false,
+        marks: graded ? submission.obtainedMarks : null,
+        comment: graded ? submission.feedback : null,
+        myAnswer: attempt ? attempt.answerText : null,
+        myFiles: attempt ? attempt.files.map(serializeSubmissionFile) : [],
+      }),
+    },
+  });
+});
+
+const submitHomework = asyncHandler(async (req, res) => {
+  const profile = await studentProfileOf(req.user.studentProfileId);
+  const assignment = await studentHomework(profile, req.params.id);
+
+  if (assignment.status === ASSIGNMENT_STATUS.CLOSED) {
+    throw ApiError.badRequest('This homework is closed. Please ask your teacher to open it.');
+  }
+
+  const answerText = String(req.body.answer || '').trim();
+  const files = req.files || [];
+  if (!answerText && !files.length) {
+    throw ApiError.badRequest('Please write your answer or add a photo of your work');
+  }
+
+  const now = new Date();
+  const isLate = now > new Date(assignment.dueDate);
+  if (isLate && !assignment.allowLate) {
+    throw ApiError.badRequest('The last date is over. Please ask your teacher.');
+  }
+  const status = isLate ? SUBMISSION_STATUS.LATE : SUBMISSION_STATUS.SUBMITTED;
+
+  const result = await prisma.$transaction(async (tx) => {
+    const existing = await tx.submission.findUnique({
+      where: { assignmentId_studentId: { assignmentId: assignment.id, studentId: profile.id } },
+    });
+    const attemptNo = existing ? existing.attemptCount + 1 : 1;
+
+    const submission = existing
+      ? await tx.submission.update({
+          where: { id: existing.id },
+          data: {
+            status,
+            submittedAt: now,
+            isLate,
+            attemptCount: attemptNo,
+            obtainedMarks: null,
+            feedback: null,
+            evaluatedAt: null,
+          },
+        })
+      : await tx.submission.create({
+          data: {
+            assignmentId: assignment.id,
+            studentId: profile.id,
+            status,
+            submittedAt: now,
+            isLate,
+            attemptCount: 1,
+          },
+        });
+
+    await tx.submissionAttempt.create({
       data: {
-        ...(parentName !== undefined ? { parentName } : {}),
-        ...(parentContact !== undefined ? { parentContact } : {}),
+        submissionId: submission.id,
+        attemptNo,
+        answerText: answerText || null,
+        submittedAt: now,
+        isLate,
+        status: 'SUBMITTED',
+        files: files.length
+          ? {
+              create: files.map((file) => ({
+                fileName: file.originalname,
+                storedName: file.filename,
+                mimeType: file.mimetype,
+                size: file.size,
+              })),
+            }
+          : undefined,
       },
-      include: studentInclude,
     });
+
+    return submission;
   });
 
-  recordAudit(req, { action: AUDIT_ACTIONS.UPDATE, entity: 'StudentProfile', entityId: studentId });
-  res.json({ success: true, message: 'Profile updated', data: { student: updated } });
+  res.status(201).json({
+    success: true,
+    message: isLate ? 'Homework sent (a little late). Your teacher will check it.' : 'Homework sent! Your teacher will check it.',
+    data: { submissionId: result.id, status, isLate, submittedAt: now },
+  });
 });
 
-const changePassword = asyncHandler(async (req, res) => {
-  const { currentPassword, newPassword } = req.body;
-  const user = await prisma.user.findUnique({ where: { id: req.user.id } });
-  const ok = await verifyPassword(currentPassword, user.passwordHash);
-  if (!ok) throw ApiError.badRequest('Current password is incorrect');
-  await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(newPassword) } });
-  recordAudit(req, { action: AUDIT_ACTIONS.UPDATE, entity: 'User', entityId: user.id, meta: { passwordChanged: true } });
-  res.json({ success: true, message: 'Password updated' });
+const listResults = asyncHandler(async (req, res) => {
+  const profile = await studentProfileOf(req.user.studentProfileId);
+  const items = await homeworkFor(profile);
+  const graded = items
+    .filter((item) => typeof item.marks === 'number')
+    .sort((a, b) => new Date(b.submittedAt || 0) - new Date(a.submittedAt || 0));
+  const marks = percentageOf(items);
+
+  res.json({
+    success: true,
+    data: {
+      className: classLabel(profile.requestedClass, profile.requestedSection),
+      results: graded,
+      summary: marks,
+    },
+  });
 });
 
-const classrooms = asyncHandler(async (req, res) => {
-  const studentId = await studentIdOf(req);
-  const enrollments = await prisma.studentEnrollment.findMany({
-    where: { studentId },
-    include: {
-      classroom: {
-        include: {
-          academicSession: true,
-          teacher: { include: { user: { select: { fullName: true, email: true } } } },
-          classSubjects: { include: { subject: true, teacher: { include: { user: { select: { fullName: true } } } } } },
-        },
+const getProfile = asyncHandler(async (req, res) => {
+  const profile = await studentProfileOf(req.user.studentProfileId);
+  const user = await prisma.user.findUnique({ where: { id: req.user.id }, include: PROFILE_INCLUDE });
+  const items = await homeworkFor(profile);
+  const marks = percentageOf(items);
+
+  res.json({
+    success: true,
+    data: {
+      user: serializeUser(user),
+      className: classLabel(profile.requestedClass, profile.requestedSection),
+      stats: {
+        total: items.length,
+        done: items.filter((item) => item.submissionId).length,
+        graded: marks.graded,
+        percentage: marks.percentage,
       },
     },
-    orderBy: { requestedAt: 'desc' },
   });
-  res.json({ success: true, data: { enrollments } });
 });
 
-const sessions = asyncHandler(async (req, res) => {
-  const studentId = await studentIdOf(req);
-  const enrollments = await prisma.studentEnrollment.findMany({
-    where: { studentId },
-    include: { classroom: { include: { academicSession: true } } },
-  });
-  const map = new Map();
-  for (const enrollment of enrollments) {
-    const session = enrollment.classroom.academicSession;
-    map.set(session.id, session);
-  }
-  res.json({ success: true, data: { sessions: [...map.values()] } });
-});
-
-const results = asyncHandler(async (req, res) => {
-  const studentId = await studentIdOf(req);
-  const academicSessionId = req.validatedQuery?.academicSessionId;
-
-  const submissions = await prisma.submission.findMany({
-    where: {
-      studentId,
-      ...(academicSessionId ? { assignment: { classroom: { academicSessionId } } } : {}),
-    },
-    include: {
-      assignment: { include: { subject: true, classroom: { include: { academicSession: true } } } },
-      attempts: { include: { evaluation: true } },
-    },
-    orderBy: { submittedAt: 'desc' },
-  });
-
-  const items = [];
-  for (const submission of submissions) {
-    const attempt = [...submission.attempts].sort((a, b) => b.attemptNo - a.attemptNo).find(
-      (entry) => entry.evaluation && entry.evaluation.status === 'PUBLISHED'
-    );
-    if (!attempt) continue;
-    items.push({
-      submissionId: submission.id,
-      assignmentId: submission.assignmentId,
-      assignmentTitle: submission.assignment.title,
-      subject: submission.assignment.subject.name,
-      classroom: `${submission.assignment.classroom.name} - ${submission.assignment.classroom.section}`,
-      academicSession: submission.assignment.classroom.academicSession?.name || null,
-      submittedAt: submission.submittedAt,
-      isLate: submission.isLate,
-      obtainedMarks: attempt.evaluation.marks,
-      maxMarks: submission.assignment.maxMarks,
-      comments: attempt.evaluation.comments,
-      evaluatedAt: attempt.evaluation.publishedAt,
-      status: submission.status,
-    });
-  }
-
-  res.json({ success: true, data: { results: items } });
-});
-
-const performance = asyncHandler(async (req, res) => {
-  const studentId = await studentIdOf(req);
-  const academicSessionId = req.validatedQuery?.academicSessionId
-    ? Number(req.validatedQuery.academicSessionId)
-    : undefined;
-  const analytics = await computeStudentAnalytics(studentId, { academicSessionId });
-  res.json({ success: true, data: analytics });
-});
-
-module.exports = { dashboard, profile, updateProfile, changePassword, classrooms, sessions, results, performance };
+module.exports = { overview, listHomework, getHomework, submitHomework, listResults, getProfile };

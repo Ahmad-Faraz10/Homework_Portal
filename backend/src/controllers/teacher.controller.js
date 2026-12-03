@@ -1,390 +1,339 @@
 'use strict';
+/**
+ * Teacher module.
+ *
+ * A teacher gives homework in three fields: class, subject, what to do.
+ * The classroom and subject rows are created automatically, so there is no
+ * admin setup step and no approval step before homework reaches students.
+ */
 const prisma = require('../config/db');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { ApiError } = require('../utils/ApiError');
-const { teacherClassroomIds, assertTeacherClassroom } = require('../services/access');
-const { recordAudit } = require('../middleware/audit');
-const { notify, notifyMany } = require('../services/notify');
-const { computeSubjectAnalytics, computeClassroomAnalytics, computeStudentAnalytics } = require('../services/analytics');
-const { serializeUser } = require('../utils/serialize');
-const { APPROVAL, NOTIFICATION_TYPES, AUDIT_ACTIONS, ROLES } = require('../config/constants');
+const { teacherHomework, homeworkInclude } = require('../services/access');
+const { normalizeClass, normalizeSection, classLabel, activeSession, ensureSubject, ensureClassroom } = require('../services/classroom');
+const { serializeHomework, serializeSubmissionFile } = require('../utils/serialize');
+const { ASSIGNMENT_STATUS, SUBMISSION_STATUS, EVALUATION_STATUS } = require('../config/constants');
+const { removeFile } = require('../middleware/upload');
 
-/** Resolves the teacher profile id for the authenticated user (works with or without middleware enrichment). */
-async function teacherIdOf(req) {
-  if (req.user?.teacherProfileId) return req.user.teacherProfileId;
-  const profile = await prisma.teacherProfile.findUnique({ where: { userId: req.user.id }, select: { id: true } });
-  if (!profile) throw ApiError.forbidden('Teacher profile not found');
-  return profile.id;
-}
-
-const getProfile = asyncHandler(async (req, res) => {
-  const teacherId = await teacherIdOf(req);
-  const profile = await prisma.teacherProfile.findUnique({
-    where: { id: teacherId },
-    include: {
-      user: true,
-      classSubjects: { include: { classroom: true, subject: true } },
-      classrooms: { include: { academicSession: true } },
-    },
+/** How many students sit in each class + section. */
+const classCounts = async () => {
+  const rows = await prisma.studentProfile.groupBy({
+    by: ['requestedClass', 'requestedSection'],
+    _count: { _all: true },
   });
-  if (!profile) throw ApiError.notFound('Teacher profile not found');
+  const map = new Map();
+  rows.forEach((row) => map.set(`${row.requestedClass}|${row.requestedSection}`, row._count._all));
+  return map;
+};
 
-  res.json({
-    success: true,
-    data: {
-      user: serializeUser(profile.user),
-      classrooms: profile.classrooms,
-      subjects: profile.classSubjects.map((link) => ({
-        id: link.subject.id,
-        name: link.subject.name,
-        code: link.subject.code,
-        classroomId: link.classroomId,
-        classroom: `${link.classroom.name} - ${link.classroom.section}`,
-      })),
-    },
+const parseDueDate = (value) => {
+  const raw = String(value || '').trim();
+  if (!raw) throw ApiError.badRequest('Please choose the last date to submit');
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T23:59:00`) : new Date(raw);
+  if (Number.isNaN(date.getTime())) throw ApiError.badRequest('That date is not valid');
+  return date;
+};
+
+const listHomework = asyncHandler(async (req, res) => {
+  const teacherId = req.user.teacherProfileId;
+  const assignments = await prisma.assignment.findMany({
+    where: { teacherId },
+    include: { classroom: true, subject: true, attachments: true, submissions: { select: { status: true } } },
+    orderBy: { createdAt: 'desc' },
   });
-});
+  const counts = await classCounts();
 
-const updateProfile = asyncHandler(async (req, res) => {
-  const teacherId = await teacherIdOf(req);
-  const profile = await prisma.teacherProfile.findUnique({ where: { id: teacherId } });
-  if (!profile) throw ApiError.notFound('Teacher profile not found');
+  const classes = new Map();
+  let toGrade = 0;
+  let submitted = 0;
 
-  const { fullName, phone, qualification, department, bio } = req.body;
-  const user = await prisma.user.update({
-    where: { id: profile.userId },
-    data: {
-      ...(fullName ? { fullName } : {}),
-      ...(phone !== undefined ? { phone: phone || null } : {}),
-    },
-    include: { teacherProfile: true },
-  });
-  await prisma.teacherProfile.update({
-    where: { id: teacherId },
-    data: {
-      ...(qualification !== undefined ? { qualification: qualification || null } : {}),
-      ...(department !== undefined ? { department: department || null } : {}),
-      ...(bio !== undefined ? { bio: bio || null } : {}),
-    },
-  });
-
-  recordAudit(req, { action: AUDIT_ACTIONS.UPDATE, entity: 'TeacherProfile', entityId: teacherId, meta: { fields: Object.keys(req.body) } });
-  res.json({ success: true, message: 'Profile updated', data: { user: serializeUser(user) } });
-});
-
-const dashboard = asyncHandler(async (req, res) => {
-  const teacherId = await teacherIdOf(req);
-  const classroomIds = await teacherClassroomIds(teacherId);
-
-  const [assignmentsCount, publishedCount, pendingEvaluations, students, pendingEnrollments, recentSubmissions, upcoming, lateCount, subjectPerformance] =
-    await Promise.all([
-      prisma.assignment.count({ where: { teacherId } }),
-      prisma.assignment.count({ where: { teacherId, status: 'PUBLISHED' } }),
-      prisma.submission.count({
-        where: { assignment: { teacherId }, status: { in: ['SUBMITTED', 'LATE', 'UNDER_REVIEW'] } },
-      }),
-      prisma.studentEnrollment.count({ where: { classroomId: { in: classroomIds }, status: APPROVAL.APPROVED } }),
-      prisma.studentEnrollment.count({ where: { classroomId: { in: classroomIds }, status: APPROVAL.PENDING } }),
-      prisma.submission.findMany({
-        where: { assignment: { teacherId }, status: { in: ['SUBMITTED', 'LATE', 'UNDER_REVIEW'] } },
-        include: {
-          student: { include: { user: { select: { fullName: true } } } },
-          assignment: { select: { id: true, title: true, maxMarks: true, dueDate: true } },
-        },
-        orderBy: [{ submittedAt: 'desc' }],
-        take: 6,
-      }),
-      prisma.assignment.findMany({
-        where: { teacherId, status: 'PUBLISHED', dueDate: { gte: new Date() } },
-        include: { subject: true, classroom: true },
-        orderBy: { dueDate: 'asc' },
-        take: 5,
-      }),
-      prisma.submission.count({ where: { assignment: { teacherId }, isLate: true } }),
-      computeSubjectAnalytics({ teacherProfileId: teacherId }),
-    ]);
-
-  res.json({
-    success: true,
-    data: {
-      totals: {
-        classrooms: classroomIds.length,
-        assignments: assignmentsCount,
-        publishedAssignments: publishedCount,
-        pendingEvaluations,
-        students,
-        pendingEnrollments,
-        lateSubmissions: lateCount,
-      },
-      recentSubmissions,
-      upcomingDeadlines: upcoming,
-      subjectPerformance,
-    },
-  });
-});
-
-const listClassrooms = asyncHandler(async (req, res) => {
-  const teacherId = await teacherIdOf(req);
-  const classroomIds = await teacherClassroomIds(teacherId);
-
-  const classrooms = await prisma.classroom.findMany({
-    where: { id: { in: classroomIds } },
-    include: {
-      academicSession: true,
-      classSubjects: { include: { subject: true, teacher: { include: { user: { select: { fullName: true } } } } } },
-      _count: { select: { assignments: true, enrollments: true } },
-      enrollments: { where: { status: APPROVAL.PENDING }, select: { id: true } },
-    },
-    orderBy: [{ name: 'asc' }, { section: 'asc' }],
-  });
-
-  res.json({
-    success: true,
-    data: {
-      classrooms: classrooms.map((classroom) => ({
-        ...classroom,
-        isOwner: classroom.teacherId === teacherId,
-        pendingApprovals: classroom.enrollments.length,
-        enrollments: undefined,
-      })),
-    },
-  });
-});
-
-const classroomDetail = asyncHandler(async (req, res) => {
-  const teacherId = await teacherIdOf(req);
-  const classroomId = Number(req.params.id);
-  await assertTeacherClassroom(teacherId, classroomId);
-
-  const [classroom, analytics] = await Promise.all([
-    prisma.classroom.findUnique({
-      where: { id: classroomId },
-      include: {
-        academicSession: true,
-        teacher: { include: { user: { select: { fullName: true, email: true } } } },
-        classSubjects: { include: { subject: true, teacher: { include: { user: { select: { fullName: true } } } } } },
-        enrollments: { include: { student: { include: { user: true } } }, orderBy: { requestedAt: 'desc' } },
-        assignments: { include: { subject: true, _count: { select: { submissions: true } } }, orderBy: { createdAt: 'desc' }, take: 20 },
-      },
-    }),
-    computeClassroomAnalytics(classroomId),
-  ]);
-
-  res.json({ success: true, data: { classroom, analytics, isOwner: classroom.teacherId === teacherId } });
-});
-
-const requestClassroom = asyncHandler(async (req, res) => {
-  const teacherId = await teacherIdOf(req);
-  const { requestedName, requestedSection, subjectId, reason } = req.body;
-
-  const request = await prisma.classroomRequest.create({
-    data: {
-      teacherId,
-      requestedName,
-      requestedSection,
-      subjectId: subjectId || null,
-      reason: reason || null,
-    },
-  });
-
-  const admins = await prisma.user.findMany({ where: { role: ROLES.ADMIN, status: 'ACTIVE' }, select: { id: true } });
-  await notifyMany(
-    admins.map((admin) => admin.id),
-    {
-      title: 'New classroom request',
-      message: `${req.user.fullName} requested ${requestedName} - ${requestedSection}.`,
-      type: NOTIFICATION_TYPES.CLASSROOM_DECIDED,
-      link: '/admin/requests',
-    }
-  );
-
-  recordAudit(req, { action: AUDIT_ACTIONS.CREATE, entity: 'ClassroomRequest', entityId: request.id, meta: { requestedName, requestedSection } });
-  res.status(201).json({ success: true, message: 'Request submitted for admin review', data: { request } });
-});
-
-const listEnrollments = asyncHandler(async (req, res) => {
-  const teacherId = await teacherIdOf(req);
-  const classroomIds = await teacherClassroomIds(teacherId);
-  const { status, classroomId } = req.validatedQuery || {};
-
-  if (classroomId) await assertTeacherClassroom(teacherId, classroomId);
-
-  const enrollments = await prisma.studentEnrollment.findMany({
-    where: {
-      classroomId: classroomId ? classroomId : { in: classroomIds },
-      ...(status ? { status } : {}),
-    },
-    include: {
-      student: { include: { user: true, academicSession: true } },
-      classroom: true,
-    },
-    orderBy: [{ status: 'asc' }, { requestedAt: 'desc' }],
-  });
-
-  res.json({ success: true, data: { enrollments } });
-});
-
-const decideEnrollment = asyncHandler(async (req, res) => {
-  const teacherId = await teacherIdOf(req);
-  const id = Number(req.params.id);
-  const { decision, note } = req.body;
-
-  const enrollment = await prisma.studentEnrollment.findUnique({
-    where: { id },
-    include: { student: { include: { user: true } }, classroom: true },
-  });
-  if (!enrollment) throw ApiError.notFound('Enrollment request not found');
-  await assertTeacherClassroom(teacherId, enrollment.classroomId);
-
-  if (decision === 'APPROVE') {
-    await prisma.studentEnrollment.update({
-      where: { id },
-      data: { status: APPROVAL.APPROVED, approvedById: req.user.id, approvedAt: new Date(), note: note || null },
-    });
-    await prisma.studentProfile.update({
-      where: { id: enrollment.studentId },
-      data: { approvalStatus: APPROVAL.APPROVED, approvedById: req.user.id, approvedAt: new Date(), rejectionReason: null },
-    });
-    await notify({
-      userId: enrollment.student.userId,
-      title: 'Classroom membership approved',
-      message: `You have been approved for ${enrollment.classroom.name} - ${enrollment.classroom.section}. Assignments are now available.`,
-      type: NOTIFICATION_TYPES.ENROLLMENT_DECIDED,
-      link: '/student/assignments',
-    });
-  } else {
-    await prisma.studentEnrollment.update({
-      where: { id },
-      data: { status: APPROVAL.REJECTED, note: note || null, approvedById: req.user.id, approvedAt: new Date() },
-    });
-    const remaining = await prisma.studentEnrollment.count({
-      where: { studentId: enrollment.studentId, status: APPROVAL.APPROVED },
-    });
-    if (remaining === 0) {
-      await prisma.studentProfile.update({
-        where: { id: enrollment.studentId },
-        data: { approvalStatus: APPROVAL.REJECTED, rejectionReason: note || 'Registration rejected by classroom teacher' },
+  const homeworks = assignments.map((assignment) => {
+    const key = `${assignment.classroom.name}|${assignment.classroom.section}`;
+    const totalStudents = counts.get(key) || 0;
+    if (!classes.has(key)) {
+      classes.set(key, {
+        className: assignment.classroom.name,
+        section: assignment.classroom.section,
+        label: classLabel(assignment.classroom.name, assignment.classroom.section),
+        studentCount: totalStudents,
       });
     }
-    await notify({
-      userId: enrollment.student.userId,
-      title: 'Classroom membership rejected',
-      message: `Your request to join ${enrollment.classroom.name} - ${enrollment.classroom.section} was rejected.${note ? ` Note: ${note}` : ''}`,
-      type: NOTIFICATION_TYPES.ENROLLMENT_DECIDED,
-      link: '/student/classrooms',
+    const sent = assignment.submissions.filter((item) => item.status !== SUBMISSION_STATUS.PENDING).length;
+    const graded = assignment.submissions.filter((item) => item.status === SUBMISSION_STATUS.EVALUATED).length;
+    submitted += sent;
+    toGrade += Math.max(0, sent - graded);
+
+    return serializeHomework(assignment, {
+      totalStudents,
+      submittedCount: sent,
+      gradedCount: graded,
+      waitingCount: Math.max(0, sent - graded),
+    });
+  });
+
+  res.json({
+    success: true,
+    data: {
+      homeworks,
+      classes: [...classes.values()],
+      subjects: [...new Set(assignments.map((item) => item.subject.name))].sort(),
+      stats: {
+        homework: homeworks.length,
+        open: homeworks.filter((item) => item.status === ASSIGNMENT_STATUS.PUBLISHED).length,
+        students: [...classes.values()].reduce((sum, item) => sum + item.studentCount, 0),
+        submitted,
+        toGrade,
+      },
+    },
+  });
+});
+
+const createHomework = asyncHandler(async (req, res) => {
+  const teacherId = req.user.teacherProfileId;
+
+  const title = String(req.body.title || '').trim().slice(0, 160);
+  if (title.length < 3) throw ApiError.badRequest('Please write what the homework is');
+
+  const instructions = String(req.body.instructions || '').trim();
+  if (!instructions) throw ApiError.badRequest('Please write what the students have to do');
+
+  const classLevel = normalizeClass(req.body.classLevel);
+  const section = normalizeSection(req.body.section);
+  if (!classLevel) throw ApiError.badRequest('Please choose the class');
+  if (!section) throw ApiError.badRequest('Please choose the section');
+
+  const subjectName = String(req.body.subject || '').trim();
+  if (!subjectName) throw ApiError.badRequest('Please write the subject');
+
+  const maxMarks = Number(req.body.maxMarks || 0);
+  if (!Number.isInteger(maxMarks) || maxMarks < 1 || maxMarks > 1000) {
+    throw ApiError.badRequest('Total marks must be a whole number from 1 to 1000');
+  }
+
+  const dueDate = parseDueDate(req.body.dueDate);
+
+  const session = await activeSession();
+  const classroom = await ensureClassroom({
+    name: classLevel,
+    section,
+    teacherId,
+    sessionId: session.id,
+    createdById: req.user.id,
+  });
+  const subject = await ensureSubject(subjectName);
+
+  const assignment = await prisma.assignment.create({
+    data: {
+      title,
+      instructions,
+      classroomId: classroom.id,
+      subjectId: subject.id,
+      teacherId,
+      maxMarks,
+      publishDate: new Date(),
+      dueDate,
+      allowLate: true,
+      allowResubmission: true,
+      status: ASSIGNMENT_STATUS.PUBLISHED,
+    },
+  });
+
+  const files = req.files || [];
+  if (files.length) {
+    await prisma.assignmentAttachment.createMany({
+      data: files.map((file) => ({
+        assignmentId: assignment.id,
+        fileName: file.originalname,
+        storedName: file.filename,
+        mimeType: file.mimetype,
+        size: file.size,
+      })),
     });
   }
 
-  recordAudit(req, { action: decision === 'APPROVE' ? AUDIT_ACTIONS.APPROVE : AUDIT_ACTIONS.REJECT, entity: 'StudentEnrollment', entityId: id, meta: { note } });
-  res.json({ success: true, message: `Enrollment ${decision === 'APPROVE' ? 'approved' : 'rejected'}` });
-});
-
-const studentPerformance = asyncHandler(async (req, res) => {
-  const teacherId = await teacherIdOf(req);
-  const classroomIds = await teacherClassroomIds(teacherId);
-  const studentId = Number(req.params.id);
-
-  const enrollment = await prisma.studentEnrollment.findFirst({
-    where: { studentId, classroomId: { in: classroomIds }, status: APPROVAL.APPROVED },
+  const full = await prisma.assignment.findUnique({ where: { id: assignment.id }, include: homeworkInclude });
+  res.status(201).json({
+    success: true,
+    message: `Homework sent to ${classLabel(classroom.name, classroom.section)}`,
+    data: { homework: serializeHomework(full) },
   });
-  if (!enrollment) throw ApiError.forbidden('This student is not enrolled in your classrooms');
-
-  const [student, analytics, submissions] = await Promise.all([
-    prisma.studentProfile.findUnique({ where: { id: studentId }, include: { user: true, academicSession: true } }),
-    computeStudentAnalytics(studentId),
-    prisma.submission.findMany({
-      where: { studentId, assignment: { teacherId } },
-      include: {
-        assignment: { include: { subject: true } },
-        attempts: { include: { evaluation: true }, orderBy: { attemptNo: 'desc' } },
-      },
-      orderBy: { updatedAt: 'desc' },
-    }),
-  ]);
-
-  res.json({ success: true, data: { student: { user: serializeUser(student.user), academicSession: student.academicSession }, analytics, submissions } });
 });
 
-const reports = asyncHandler(async (req, res) => {
-  const teacherId = await teacherIdOf(req);
-  const classroomIds = await teacherClassroomIds(teacherId);
+const getHomework = asyncHandler(async (req, res) => {
+  const teacherId = req.user.teacherProfileId;
+  const assignment = await teacherHomework(teacherId, req.params.id);
 
-  const [subjectPerformance, assignments, pendingEvaluations, lateSubmissions, classPerformance] = await Promise.all([
-    computeSubjectAnalytics({ teacherProfileId: teacherId }),
-    prisma.assignment.findMany({
-      where: { teacherId },
-      include: {
-        subject: true,
-        classroom: true,
-        _count: { select: { submissions: true } },
-      },
-      orderBy: { createdAt: 'desc' },
+  const [profiles, submissions] = await Promise.all([
+    prisma.studentProfile.findMany({
+      where: { requestedClass: assignment.classroom.name, requestedSection: assignment.classroom.section },
+      include: { user: { select: { id: true, fullName: true, status: true } } },
+      orderBy: { fullName: 'asc' },
     }),
     prisma.submission.findMany({
-      where: { assignment: { teacherId }, status: { in: ['SUBMITTED', 'LATE', 'UNDER_REVIEW'] } },
-      include: {
-        student: { include: { user: { select: { fullName: true } } } },
-        assignment: { select: { title: true, maxMarks: true, dueDate: true } },
-      },
-      orderBy: { submittedAt: 'asc' },
-      take: 50,
+      where: { assignmentId: assignment.id },
+      include: { attempts: { orderBy: { attemptNo: 'desc' }, take: 1, include: { files: true } } },
     }),
-    prisma.submission.findMany({
-      where: { assignment: { teacherId }, isLate: true },
-      include: {
-        student: { include: { user: { select: { fullName: true } } } },
-        assignment: { select: { title: true, dueDate: true } },
-      },
-      orderBy: { submittedAt: 'desc' },
-      take: 50,
-    }),
-    Promise.all(
-      classroomIds.map(async (classroomId) => {
-        const classroom = await prisma.classroom.findUnique({ where: { id: classroomId }, select: { id: true, name: true, section: true } });
-        const analytics = await computeClassroomAnalytics(classroomId);
-        return { classroom, average: analytics.average, students: analytics.students };
-      })
-    ),
   ]);
 
-  const totalStudents = await prisma.studentEnrollment.count({
-    where: { classroomId: { in: classroomIds }, status: APPROVAL.APPROVED },
+  const byStudent = new Map(submissions.map((item) => [item.studentId, item]));
+  const students = profiles.map((profile) => {
+    const submission = byStudent.get(profile.id);
+    const attempt = submission && submission.attempts[0];
+    return {
+      studentId: profile.id,
+      name: profile.fullName,
+      className: classLabel(profile.requestedClass, profile.requestedSection),
+      submissionId: submission ? submission.id : null,
+      status: submission ? submission.status : 'NOT_SENT',
+      submittedAt: submission ? submission.submittedAt : null,
+      isLate: submission ? submission.isLate : false,
+      answerText: attempt ? attempt.answerText : null,
+      files: attempt ? attempt.files.map(serializeSubmissionFile) : [],
+      marks: submission ? submission.obtainedMarks : null,
+      comment: submission ? submission.feedback : null,
+      evaluatedAt: submission ? submission.evaluatedAt : null,
+    };
+  });
+
+  const sent = students.filter((item) => item.submissionId).length;
+  res.json({
+    success: true,
+    data: {
+      homework: serializeHomework(assignment, { totalStudents: students.length, submittedCount: sent }),
+      students,
+      stats: {
+        totalStudents: students.length,
+        submitted: sent,
+        waiting: students.length - sent,
+        graded: students.filter((item) => item.status === SUBMISSION_STATUS.EVALUATED).length,
+      },
+    },
+  });
+});
+
+const gradeSubmission = asyncHandler(async (req, res) => {
+  const teacherId = req.user.teacherProfileId;
+  const submission = await prisma.submission.findFirst({
+    where: { id: Number(req.params.id), assignment: { teacherId } },
+    include: { assignment: true },
+  });
+  if (!submission) throw ApiError.notFound('That answer was not found');
+
+  const maxMarks = submission.assignment.maxMarks;
+  const marks = Number(req.body.marks);
+  if (!Number.isInteger(marks) || marks < 0) {
+    throw ApiError.badRequest(`Please write marks from 0 to ${maxMarks}`);
+  }
+  if (marks > maxMarks) {
+    throw ApiError.badRequest(`Marks cannot be more than ${maxMarks}`);
+  }
+
+  const comments = String(req.body.comment || '').trim().slice(0, 1000) || null;
+  const attempt = await prisma.submissionAttempt.findFirst({
+    where: { submissionId: submission.id },
+    orderBy: { attemptNo: 'desc' },
+  });
+  if (!attempt) throw ApiError.badRequest('This student has not sent an answer yet');
+
+  const now = new Date();
+  await prisma.$transaction([
+    prisma.evaluation.upsert({
+      where: { attemptId: attempt.id },
+      create: {
+        attemptId: attempt.id,
+        submissionId: submission.id,
+        evaluatorId: teacherId,
+        marks,
+        comments,
+        status: EVALUATION_STATUS.PUBLISHED,
+        publishedAt: now,
+      },
+      update: {
+        marks,
+        comments,
+        evaluatorId: teacherId,
+        status: EVALUATION_STATUS.PUBLISHED,
+        publishedAt: now,
+      },
+    }),
+    prisma.submission.update({
+      where: { id: submission.id },
+      data: {
+        status: SUBMISSION_STATUS.EVALUATED,
+        obtainedMarks: marks,
+        feedback: comments,
+        evaluatedAt: now,
+      },
+    }),
+  ]);
+
+  res.json({
+    success: true,
+    message: `Marks saved: ${marks} out of ${maxMarks}. The student can see them now.`,
+    data: { marks, maxMarks },
+  });
+});
+
+const updateHomework = asyncHandler(async (req, res) => {
+  const teacherId = req.user.teacherProfileId;
+  const assignment = await teacherHomework(teacherId, req.params.id);
+  const status = String(req.body.status || '').toUpperCase();
+  if (![ASSIGNMENT_STATUS.CLOSED, ASSIGNMENT_STATUS.PUBLISHED].includes(status)) {
+    throw ApiError.badRequest('Homework can only be closed or reopened');
+  }
+  const updated = await prisma.assignment.update({ where: { id: assignment.id }, data: { status } });
+  res.json({
+    success: true,
+    message: status === ASSIGNMENT_STATUS.CLOSED ? 'Homework closed' : 'Homework opened again',
+    data: { status: updated.status },
+  });
+});
+
+const deleteHomework = asyncHandler(async (req, res) => {
+  const teacherId = req.user.teacherProfileId;
+  const assignment = await teacherHomework(teacherId, req.params.id);
+  const files = await prisma.assignmentAttachment.findMany({ where: { assignmentId: assignment.id } });
+  await prisma.assignment.delete({ where: { id: assignment.id } });
+  files.forEach((file) => removeFile(file.storedName));
+  res.json({ success: true, message: 'Homework deleted' });
+});
+
+const getProfile = asyncHandler(async (req, res) => {
+  const teacherId = req.user.teacherProfileId;
+  const assignments = await prisma.assignment.findMany({
+    where: { teacherId },
+    include: { classroom: true, subject: true },
+  });
+  const counts = await classCounts();
+  const classes = new Map();
+  assignments.forEach((assignment) => {
+    const key = `${assignment.classroom.name}|${assignment.classroom.section}`;
+    if (!classes.has(key)) {
+      classes.set(key, {
+        className: assignment.classroom.name,
+        section: assignment.classroom.section,
+        label: classLabel(assignment.classroom.name, assignment.classroom.section),
+        studentCount: counts.get(key) || 0,
+      });
+    }
   });
 
   res.json({
     success: true,
     data: {
-      subjectPerformance,
-      classPerformance,
-      pendingEvaluations,
-      lateSubmissions,
-      completion: assignments.map((assignment) => {
-        const submitted = assignment._count.submissions;
-        return {
-          id: assignment.id,
-          title: assignment.title,
-          subject: assignment.subject.name,
-          classroom: `${assignment.classroom.name} - ${assignment.classroom.section}`,
-          status: assignment.status,
-          dueDate: assignment.dueDate,
-          submitted,
-          expected: totalStudents,
-          percentage: totalStudents ? Math.round((submitted / totalStudents) * 100) : 0,
-        };
-      }),
+      classes: [...classes.values()],
+      subjects: [...new Set(assignments.map((item) => item.subject.name))].sort(),
+      homeworkCount: assignments.length,
     },
   });
 });
 
 module.exports = {
+  listHomework,
+  createHomework,
+  getHomework,
+  gradeSubmission,
+  updateHomework,
+  deleteHomework,
   getProfile,
-  updateProfile,
-  dashboard,
-  listClassrooms,
-  classroomDetail,
-  requestClassroom,
-  listEnrollments,
-  decideEnrollment,
-  studentPerformance,
-  reports,
 };
