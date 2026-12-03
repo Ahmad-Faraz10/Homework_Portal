@@ -119,7 +119,14 @@ const listTeachers = asyncHandler(async (req, res) => {
   const items = rows.map((teacher) => ({
     ...serializeUser(teacher.user),
     teacherProfile: {
-      ...serializeUser(teacher.user).teacherProfile,
+      // Built from the profile row itself: the user query above does not include
+      // user.teacherProfile, which previously produced a profile object without an id.
+      id: teacher.id,
+      employeeId: teacher.employeeId,
+      qualification: teacher.qualification || null,
+      department: teacher.department || null,
+      joiningDate: teacher.joiningDate || null,
+      bio: teacher.bio || null,
       assignmentCount: teacher._count.assignments,
       classroomCount: teacher._count.classrooms,
       classSubjects: teacher.classSubjects.map((link) => ({
