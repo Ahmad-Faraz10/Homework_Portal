@@ -16,11 +16,16 @@ const { ROLES } = require('../config/constants');
 
 const uploadDir = path.resolve(env.uploadDir);
 
-const send = (res, file) => {
+const send = (req, res, file) => {
   const full = path.join(uploadDir, path.basename(file.storedName));
   if (!fs.existsSync(full)) throw ApiError.notFound('This file is no longer available');
-  res.setHeader('Content-Type', file.mimeType);
-  res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(file.fileName)}"`);
+  // ?download=1 forces a save dialog; otherwise the browser shows it inline so
+  // students can read a question paper and teachers can review a photo.
+  const mode = req.query.download === '1' ? 'attachment' : 'inline';
+  const encoded = encodeURIComponent(file.fileName || 'document');
+  res.setHeader('Content-Type', file.mimeType || 'application/octet-stream');
+  res.setHeader('Content-Disposition', `${mode}; filename="${encoded}"; filename*=UTF-8''${encoded}`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   res.sendFile(full);
 };
 
@@ -43,7 +48,7 @@ const sendAssignmentFile = asyncHandler(async (req, res) => {
     throw ApiError.forbidden();
   }
 
-  send(res, file);
+  send(req, res, file);
 });
 
 const sendSubmissionFile = asyncHandler(async (req, res) => {
@@ -70,7 +75,7 @@ const sendSubmissionFile = asyncHandler(async (req, res) => {
     throw ApiError.forbidden();
   }
 
-  send(res, file);
+  send(req, res, file);
 });
 
 module.exports = { sendAssignmentFile, sendSubmissionFile };
