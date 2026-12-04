@@ -261,6 +261,13 @@ async function main() {
       assert.equal(row.submissionId, ctx.submissionId);
       assert.equal(row.className, 'Class 7 - B');
       assert.equal(row.files.length, 1, 'uploaded photo visible to the teacher');
+
+      const overview = await request('GET', '/api/students/overview', { token: ctx.student.token });
+      assert.equal(overview.status, 200);
+      const sent = overview.body.data.sentList.find((item) => item.id === ctx.homeworkId);
+      assert.ok(sent, 'sent homework stays reachable from the student dashboard');
+      assert.equal(sent.title, 'Plants around us');
+      assert.ok(sent.submittedAt, 'sent homework keeps its submission time');
     }),
 
     step('marks above the maximum are rejected', async () => {
