@@ -19,6 +19,7 @@ const runNode = (file) =>
   execFileSync(process.execPath, [file], { cwd: backendDir, env: process.env, stdio: 'pipe' });
 runNode(path.join(backendDir, 'scripts', 'prisma-prepare.mjs'));
 runNode(path.join(backendDir, 'scripts', 'db-push.mjs'));
+runNode(path.join(backendDir, 'prisma', 'seed.js'));
 
 const app = require(path.join(backendDir, 'src', 'app'));
 
