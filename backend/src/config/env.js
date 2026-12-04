@@ -39,7 +39,9 @@ const env = {
     password: process.env.ADMIN_PASSWORD || 'Ahmad@123',
     name: process.env.ADMIN_NAME || 'Portal Administrator',
   },
-  seedDemoData: (process.env.SEED_DEMO_DATA || 'true') !== 'false',
+  // Teachers and students are never invented on a fresh deployment: the portal
+  // starts with the admin account only, and real accounts are created in the app.
+  seedDemoData: (process.env.SEED_DEMO_DATA || 'false') !== 'false',
   uploadDir: path.resolve(process.cwd(), process.env.UPLOAD_DIR || 'backend/uploads'),
   maxUploadMb: Number(process.env.MAX_UPLOAD_MB || 5),
   trustProxy: Number(process.env.TRUST_PROXY || 1),

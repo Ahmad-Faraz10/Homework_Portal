@@ -56,7 +56,7 @@ const wrap = (uploader) => (req, res, next) =>
     return next(new ApiError(400, error.message || 'Upload failed'));
   });
 
-const uploadQuestionFiles = wrap(makeUploader(3, 'attachments'));
+const uploadQuestionFiles = wrap(makeUploader(5, 'attachments'));
 const uploadSubmissionFiles = wrap(makeUploader(5, 'files'));
 
 const removeFile = (storedName) => {
