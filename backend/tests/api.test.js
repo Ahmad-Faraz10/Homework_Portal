@@ -73,7 +73,7 @@ async function main() {
     const payload = contentType.includes('application/json')
       ? await response.json()
       : Buffer.from(await response.arrayBuffer());
-    return { status: response.status, body: payload };
+    return { status: response.status, body: payload, headers: Object.fromEntries(response.headers) };
   };
 
   const login = async (identifier, password) => {
@@ -297,6 +297,31 @@ async function main() {
       const owner = await request('GET', file.url, { token: ctx.student.token });
       assert.equal(owner.status, 200);
       assert.ok(owner.body.length > 0, 'owner receives the file bytes');
+    }),
+
+    step('question paper can be read inline and downloaded with its own name', async () => {
+      const detail = await request('GET', `/api/students/homework/${ctx.homeworkId}`, { token: ctx.student.token });
+      const file = detail.body.data.homework.attachments[0];
+      assert.match(file.url, /^\/api\/files\/assignment\/\d+$/, 'file url is served from /api/files');
+
+      const inline = await request('GET', file.url, { token: ctx.student.token });
+      assert.equal(inline.status, 200, 'student can open the question paper');
+      assert.match(String(inline.headers['content-disposition']), /^inline/, 'opens in the browser to read');
+      assert.match(String(inline.headers['content-disposition']), /questions\.pdf/, 'real file name kept');
+
+      const save = await request('GET', `${file.url}?download=1`, { token: ctx.student.token });
+      assert.equal(save.status, 200);
+      assert.match(String(save.headers['content-disposition']), /^attachment/, 'download forces a save dialog');
+    }),
+
+    step('teacher can view the uploaded homework photo of a student', async () => {
+      const detail = await request('GET', `/api/teachers/homework/${ctx.homeworkId}`, { token: ctx.teacher.token });
+      const row = detail.body.data.students.find((item) => item.name === 'Riya Patel');
+      const file = row.files[0];
+      const res = await request('GET', file.url, { token: ctx.teacher.token });
+      assert.equal(res.status, 200, 'teacher opens the student document');
+      assert.match(String(res.headers['content-type']), /^image\/png/, 'correct content type for preview');
+      assert.ok(res.body.length > 0, 'document bytes delivered');
     }),
 
     step('roles cannot reach each other’s modules', async () => {
