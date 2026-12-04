@@ -42,7 +42,7 @@ export default function PublicLayout() {
 
       <footer className="bg-white border-top py-4 mt-auto">
         <Container className="d-flex flex-wrap justify-content-between gap-2 text-muted small">
-          <div>© {new Date().getFullYear()} School Homework Portal</div>
+          <div>© {new Date().getFullYear()} BLUE BELLSHomework Portal</div>
           <div className="d-flex gap-3">
             <Link to="/about" className="text-muted text-decoration-none">About</Link>
             <Link to="/contact" className="text-muted text-decoration-none">Contact</Link>
