@@ -13,7 +13,7 @@ export default function PublicLayout() {
       <Navbar bg="white" expand="lg" className="border-bottom py-2">
         <Container>
           <Navbar.Brand as={Link} to="/" className="fw-bold text-primary">
-            School Portal
+          BLUE BELLS  School Portal
           </Navbar.Brand>
           <Navbar.Toggle aria-controls="public-nav" />
           <Navbar.Collapse id="public-nav">
