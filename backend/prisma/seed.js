@@ -160,9 +160,9 @@ async function seedDemo() {
 async function main() {
   await seedAdmin();
   await activeSession();
-  // env.seedDemoData resolves the documented default (true) so a fresh demo
-  // container always ships the sample teacher, class and homework the README
-  // advertises. Set SEED_DEMO_DATA=false to seed only the admin account.
+  // env.seedDemoData resolves the documented default (false): a fresh install
+  // starts with the admin account only, so no sample teachers or students are
+  // invented. Set SEED_DEMO_DATA=true to load the optional demo class.
   if (env.seedDemoData) {
     await seedDemo();
   }
