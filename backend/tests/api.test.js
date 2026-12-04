@@ -144,6 +144,41 @@ async function main() {
       assert.ok(res.body.data.classes.some((item) => item.label === 'Class 5 - A'), 'class listed');
     }),
 
+    step('admin adds a new teacher who can sign in', async () => {
+      const created = await request('POST', '/api/admin/teachers', {
+        token: ctx.admin.token,
+        body: { fullName: 'Rahul Verma', email: 'rahul.verma@school.edu', department: 'Science' },
+      });
+      assert.equal(created.status, 201, JSON.stringify(created.body).slice(0, 300));
+      const { teacher, credentials } = created.body.data;
+      assert.equal(teacher.name, 'Rahul Verma');
+      assert.ok(teacher.employeeId, 'employee id generated when left blank');
+      assert.ok(credentials.password && credentials.password.length >= 6, 'password returned once');
+
+      const listed = await request('GET', '/api/admin/teachers', { token: ctx.admin.token });
+      assert.equal(listed.status, 200);
+      assert.ok(
+        listed.body.data.teachers.some((row) => row.email === 'rahul.verma@school.edu'),
+        'new teacher appears in the admin list',
+      );
+      assert.ok(!JSON.stringify(listed.body).includes('passwordHash'), 'no password hashes exposed');
+
+      const session = await login('rahul.verma@school.edu', credentials.password);
+      assert.equal(session.user.role, 'TEACHER');
+
+      const duplicate = await request('POST', '/api/admin/teachers', {
+        token: ctx.admin.token,
+        body: { fullName: 'Someone Else', email: 'rahul.verma@school.edu' },
+      });
+      assert.equal(duplicate.status, 409, 'duplicate email rejected');
+
+      const forbidden = await request('POST', '/api/admin/teachers', {
+        token: ctx.teacher.token,
+        body: { fullName: 'Not Allowed', email: 'not.allowed@school.edu' },
+      });
+      assert.ok([401, 403].includes(forbidden.status), 'only the admin can add teachers');
+    }),
+
     step('teacher gives homework to a class with no admin setup step', async () => {
       const form = new FormData();
       form.append('classLevel', '7');
