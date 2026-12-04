@@ -63,6 +63,37 @@ export default function StudentDashboard() {
                 {stats.todo > (data.todoList?.length || 0) && (
                   <Link to="/student" className="small d-inline-block mt-3">See all homework</Link>
                 )}
+
+                {data.sentList?.length > 0 && (
+                  <>
+                    <hr className="my-3" />
+                    <h3 className="h6 fw-semibold mb-1">Sent homework</h3>
+                    <p className="text-muted small mb-2">Open any of these again to read the paper or your answer.</p>
+                    <div className="d-grid gap-2">
+                      {data.sentList.map((item) => (
+                        <div
+                          key={item.id}
+                          className="border rounded-3 p-2 d-flex justify-content-between align-items-center gap-2"
+                        >
+                          <div>
+                            <div className="fw-semibold small">{item.title}</div>
+                            <div className="text-muted" style={{ fontSize: '.76rem' }}>
+                              {item.subject} · sent {formatDate(item.submittedAt)}
+                            </div>
+                          </div>
+                          <div className="d-flex align-items-center gap-2">
+                            {typeof item.marks === 'number' && (
+                              <span className="badge text-bg-light">{item.marks} / {item.maxMarks}</span>
+                            )}
+                            <Link to={`/student/homework/${item.id}`} className="btn btn-sm btn-outline-primary">
+                              Open
+                            </Link>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
               </Card.Body>
             </Card>
           </Col>

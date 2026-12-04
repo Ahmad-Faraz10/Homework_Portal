@@ -63,6 +63,9 @@ const overview = asyncHandler(async (req, res) => {
 
   const done = items.filter((item) => item.submissionId).length;
   const todo = items.filter((item) => !item.submissionId);
+  const sent = items
+    .filter((item) => item.submissionId)
+    .sort((a, b) => new Date(b.submittedAt || 0) - new Date(a.submittedAt || 0));
   const marks = percentageOf(items);
   const recentMarks = items
     .filter((item) => typeof item.marks === 'number')
@@ -84,6 +87,7 @@ const overview = asyncHandler(async (req, res) => {
         percentage: marks.percentage,
       },
       todoList: todo.slice(0, 5),
+      sentList: sent.slice(0, 5),
       recentMarks,
     },
   });
