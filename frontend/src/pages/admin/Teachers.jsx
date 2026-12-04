@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { Button, Card, Modal, Spinner } from 'react-bootstrap';
-import { apiDelete, apiGet, apiPatch } from '../../services/api.js';
+import { Alert, Button, Card, Form, Modal, Spinner } from 'react-bootstrap';
+import { apiDelete, apiGet, apiPatch, apiPost } from '../../services/api.js';
 import useFetch from '../../hooks/useFetch.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import { DataTable, ErrorAlert, Loader, PageHeader, StatusPill, formatDate } from '../../components/ui.jsx';
 
-/** Admin can look at a teacher profile and remove the account. Nothing else. */
+/** Admin can add a teacher, look at a profile and remove the account. */
 export default function AdminTeachers() {
   const toast = useToast();
   const [search, setSearch] = useState('');
@@ -13,6 +13,42 @@ export default function AdminTeachers() {
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [busyId, setBusyId] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [addBusy, setAddBusy] = useState(false);
+  const [addError, setAddError] = useState('');
+  const [created, setCreated] = useState(null);
+  const [form, setForm] = useState({ fullName: '', email: '', employeeId: '', department: '', password: '' });
+
+  const updateField = (field) => (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
+
+  const openAdd = () => {
+    setForm({ fullName: '', email: '', employeeId: '', department: '', password: '' });
+    setAddError('');
+    setCreated(null);
+    setAdding(true);
+  };
+
+  const closeAdd = () => {
+    setAdding(false);
+    setCreated(null);
+    setAddError('');
+  };
+
+  const submitTeacher = async (event) => {
+    event.preventDefault();
+    setAddError('');
+    setAddBusy(true);
+    try {
+      const response = await apiPost('/admin/teachers', form);
+      setCreated(response.data.credentials);
+      toast.success(response.message || 'Teacher added');
+      reload();
+    } catch (err) {
+      setAddError(err.message || 'Could not add the teacher');
+    } finally {
+      setAddBusy(false);
+    }
+  };
 
   const { data, loading, error, reload } = useFetch(() => apiGet('/admin/teachers'), []);
   const teachers = (data?.teachers || []).filter((teacher) => {
@@ -56,15 +92,18 @@ export default function AdminTeachers() {
     <>
       <PageHeader
         title="Teachers"
-        subtitle="Open a profile to see the homework a teacher has given, or remove the account."
+        subtitle="Add a teacher, open a profile to see the homework they gave, or remove the account."
         actions={
-          <input
-            className="form-control form-control-sm"
-            style={{ maxWidth: 240 }}
-            placeholder="Search teacher"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
+          <>
+            <input
+              className="form-control form-control-sm"
+              style={{ maxWidth: 240 }}
+              placeholder="Search teacher"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            <Button size="sm" variant="primary" onClick={openAdd}>Add teacher</Button>
+          </>
         }
       />
       <ErrorAlert message={error} onRetry={reload} />
@@ -150,6 +189,74 @@ export default function AdminTeachers() {
           )}
           <Button variant="secondary" onClick={() => setSelected(null)}>Close</Button>
         </Modal.Footer>
+      </Modal>
+      <Modal show={adding} onHide={closeAdd} centered>
+        <Form onSubmit={submitTeacher}>
+          <Modal.Header closeButton>
+            <Modal.Title className="h6 mb-0">Add a teacher</Modal.Title>
+          </Modal.Header>
+          <Modal.Body>
+            {addError && <Alert variant="danger" className="py-2 small">{addError}</Alert>}
+            {created ? (
+              <Alert variant="success" className="small mb-0">
+                <div className="fw-semibold mb-1">Teacher added. Give them these sign-in details:</div>
+                <div>Email: <strong>{created.email}</strong></div>
+                <div>Password: <strong>{created.password}</strong></div>
+                <div className="text-muted mt-1">Write the password down now. They can change it after signing in.</div>
+              </Alert>
+            ) : (
+              <>
+                <Form.Group className="mb-3" controlId="teacher-name">
+                  <Form.Label>Full name</Form.Label>
+                  <Form.Control required value={form.fullName} onChange={updateField('fullName')} placeholder="Priya Sharma" />
+                </Form.Group>
+                <Form.Group className="mb-3" controlId="teacher-email">
+                  <Form.Label>Email (used to sign in)</Form.Label>
+                  <Form.Control
+                    required
+                    type="email"
+                    value={form.email}
+                    onChange={updateField('email')}
+                    placeholder="priya.sharma@school.edu"
+                  />
+                </Form.Group>
+                <div className="row g-3 mb-3">
+                  <Form.Group className="col-sm-6" controlId="teacher-employee-id">
+                    <Form.Label>Employee ID <span className="text-muted">(optional)</span></Form.Label>
+                    <Form.Control value={form.employeeId} onChange={updateField('employeeId')} placeholder="Made for you if blank" />
+                  </Form.Group>
+                  <Form.Group className="col-sm-6" controlId="teacher-department">
+                    <Form.Label>Department <span className="text-muted">(optional)</span></Form.Label>
+                    <Form.Control value={form.department} onChange={updateField('department')} placeholder="Mathematics" />
+                  </Form.Group>
+                </div>
+                <Form.Group className="mb-0" controlId="teacher-password">
+                  <Form.Label>Password <span className="text-muted">(optional)</span></Form.Label>
+                  <Form.Control
+                    type="text"
+                    value={form.password}
+                    onChange={updateField('password')}
+                    placeholder="Leave blank and we make one for you"
+                  />
+                  <Form.Text muted>At least 6 characters when you type your own.</Form.Text>
+                </Form.Group>
+              </>
+            )}
+          </Modal.Body>
+          <Modal.Footer>
+            {created ? (
+              <Button variant="primary" onClick={closeAdd}>Done</Button>
+            ) : (
+              <>
+                <Button variant="secondary" onClick={closeAdd} disabled={addBusy}>Cancel</Button>
+                <Button type="submit" variant="primary" disabled={addBusy}>
+                  {addBusy && <Spinner size="sm" animation="border" className="me-2" />}
+                  Add teacher
+                </Button>
+              </>
+            )}
+          </Modal.Footer>
+        </Form>
       </Modal>
     </>
   );
