@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Button, Card, Col, Form, Row } from 'react-bootstrap';
-import { apiGet, apiPatch, apiPost, downloadFile } from '../../services/api.js';
+import { apiGet, apiPatch, apiPost } from '../../services/api.js';
+import FileActions from '../../components/FileActions.jsx';
 import useFetch from '../../hooks/useFetch.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import {
@@ -102,18 +103,7 @@ export default function TeacherHomework() {
               {homework.attachments?.length > 0 && (
                 <div className="mt-3">
                   <div className="small text-muted mb-1">Attached files</div>
-                  <div className="d-flex flex-wrap gap-2">
-                    {homework.attachments.map((file) => (
-                      <button
-                        key={file.id}
-                        type="button"
-                        className="btn btn-sm btn-outline-primary"
-                        onClick={() => downloadFile(file.url, file.fileName)}
-                      >
-                        ⬇ {file.fileName}
-                      </button>
-                    ))}
-                  </div>
+                  <FileActions files={homework.attachments} />
                 </div>
               )}
             </Card.Body>
@@ -148,17 +138,8 @@ export default function TeacherHomework() {
                             <span className="text-muted small">Only a photo was sent</span>
                           )}
                           {row.files?.length > 0 && (
-                            <div className="d-flex flex-wrap gap-1 mt-1">
-                              {row.files.map((file) => (
-                                <button
-                                  key={file.id}
-                                  type="button"
-                                  className="btn btn-sm btn-outline-secondary py-0"
-                                  onClick={() => downloadFile(file.url, file.fileName)}
-                                >
-                                  ⬇ {file.fileName}
-                                </button>
-                              ))}
+                            <div className="mt-1">
+                              <FileActions files={row.files} title={`${row.name} uploaded`} />
                             </div>
                           )}
                         </div>

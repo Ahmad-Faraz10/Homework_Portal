@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Alert, Button, Card, Form, Spinner } from 'react-bootstrap';
-import { apiGet, apiPost, downloadFile } from '../../services/api.js';
+import { apiGet, apiPost } from '../../services/api.js';
+import FileActions from '../../components/FileActions.jsx';
 import useFetch from '../../hooks/useFetch.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import { ErrorAlert, Loader, PageHeader, StatusPill, formatDateTime } from '../../components/ui.jsx';
@@ -67,18 +68,7 @@ export default function StudentHomework() {
               {homework.attachments?.length > 0 && (
                 <div className="mt-3">
                   <div className="small text-muted mb-1">Question paper</div>
-                  <div className="d-flex flex-wrap gap-2">
-                    {homework.attachments.map((file) => (
-                      <button
-                        key={file.id}
-                        type="button"
-                        className="btn btn-sm btn-outline-primary"
-                        onClick={() => downloadFile(file.url, file.fileName)}
-                      >
-                        ⬇ {file.fileName}
-                      </button>
-                    ))}
-                  </div>
+                  <FileActions files={homework.attachments} />
                 </div>
               )}
             </Card.Body>
@@ -100,18 +90,7 @@ export default function StudentHomework() {
                 </div>
                 {homework.myAnswer && <p className="mb-2" style={{ whiteSpace: 'pre-wrap' }}>{homework.myAnswer}</p>}
                 {homework.myFiles?.length > 0 && (
-                  <div className="d-flex flex-wrap gap-2">
-                    {homework.myFiles.map((file) => (
-                      <button
-                        key={file.id}
-                        type="button"
-                        className="btn btn-sm btn-outline-secondary"
-                        onClick={() => downloadFile(file.url, file.fileName)}
-                      >
-                        ⬇ {file.fileName}
-                      </button>
-                    ))}
-                  </div>
+                  <FileActions files={homework.myFiles} title="My uploaded work" />
                 )}
               </Card.Body>
             </Card>
