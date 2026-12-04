@@ -11,6 +11,19 @@ const { asyncHandler } = require('../utils/asyncHandler');
 const { ApiError } = require('../utils/ApiError');
 const { classLabel } = require('../services/classroom');
 const { ROLES, USER_STATUS, SUBMISSION_STATUS } = require('../config/constants');
+const { hashPassword, generateTemporaryPassword } = require('../utils/password');
+const { recordAudit } = require('../middleware/audit');
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+const assertPassword = (value) => {
+  const password = String(value || '');
+  if (password.length < 6) throw ApiError.badRequest('Password must be at least 6 characters');
+  if (password.length > 72) throw ApiError.badRequest('Password is too long');
+  return password;
+};
+
+const employeeIdFor = () => `TCH-${Date.now().toString(36).toUpperCase()}${Math.floor(Math.random() * 900 + 100)}`;
 
 const teacherRow = (user) => ({
   id: user.id,
@@ -79,6 +92,68 @@ const listTeachers = asyncHandler(async (req, res) => {
     orderBy: { fullName: 'asc' },
   });
   res.json({ success: true, data: { teachers: users.map(teacherRow) } });
+});
+
+/** Admin creates a teacher account; the password is generated unless supplied. */
+const createTeacher = asyncHandler(async (req, res) => {
+  const fullName = String(req.body.fullName || '').trim().replace(/\s+/g, ' ');
+  if (fullName.length < 2 || fullName.length > 120) {
+    throw ApiError.badRequest('Please write the teacher full name');
+  }
+
+  const email = String(req.body.email || '').trim().toLowerCase();
+  if (!EMAIL_PATTERN.test(email) || email.length > 180) {
+    throw ApiError.badRequest('Please write a valid email address');
+  }
+
+  const existingUser = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+  if (existingUser) throw ApiError.conflict('An account with this email already exists');
+
+  let employeeId = String(req.body.employeeId || '').trim().toUpperCase();
+  if (employeeId) {
+    if (employeeId.length > 30) throw ApiError.badRequest('Employee ID is too long');
+    const clash = await prisma.teacherProfile.findUnique({ where: { employeeId }, select: { id: true } });
+    if (clash) throw ApiError.conflict('This employee ID is already used by another teacher');
+  } else {
+    employeeId = employeeIdFor();
+  }
+
+  const suppliedPassword = String(req.body.password || '');
+  const password = suppliedPassword ? assertPassword(suppliedPassword) : generateTemporaryPassword();
+  const passwordHash = await hashPassword(password);
+
+  const department = String(req.body.department || '').trim() || null;
+  const qualification = String(req.body.qualification || '').trim() || null;
+
+  const user = await prisma.user.create({
+    data: {
+      fullName,
+      email,
+      passwordHash,
+      role: ROLES.TEACHER,
+      status: USER_STATUS.ACTIVE,
+      teacherProfile: {
+        create: { employeeId, department, qualification, joiningDate: new Date() },
+      },
+    },
+    include: { teacherProfile: { include: { _count: { select: { assignments: true } } } } },
+  });
+
+  recordAudit(req, {
+    action: 'TEACHER_CREATED',
+    entity: 'User',
+    entityId: user.id,
+    meta: { email, employeeId },
+  });
+
+  res.status(201).json({
+    success: true,
+    message: `${fullName} can now sign in as a teacher.`,
+    data: {
+      teacher: teacherRow(user),
+      credentials: { email, password },
+    },
+  });
 });
 
 const getTeacher = asyncHandler(async (req, res) => {
@@ -188,4 +263,13 @@ const restoreUser = asyncHandler(async (req, res) => {
   res.json({ success: true, message: `${user.fullName} can sign in again.`, data: { id: user.id, status: USER_STATUS.ACTIVE } });
 });
 
-module.exports = { overview, listTeachers, getTeacher, listStudents, getStudent, removeUser, restoreUser };
+module.exports = {
+  overview,
+  listTeachers,
+  createTeacher,
+  getTeacher,
+  listStudents,
+  getStudent,
+  removeUser,
+  restoreUser,
+};

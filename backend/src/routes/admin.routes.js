@@ -10,6 +10,7 @@ router.use(authenticate, authorize(ROLES.ADMIN));
 
 router.get('/overview', controller.overview);
 router.get('/teachers', controller.listTeachers);
+router.post('/teachers', controller.createTeacher);
 router.get('/teachers/:id', controller.getTeacher);
 router.get('/students', controller.listStudents);
 router.get('/students/:id', controller.getStudent);
