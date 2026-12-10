@@ -15,7 +15,6 @@ const { serializeUser } = require('../utils/serialize');
 const { ROLES, USER_STATUS, APPROVAL } = require('../config/constants');
 const { normalizeClass, normalizeSection, activeSession } = require('../services/classroom');
 const { normalizeClassLevel, normalizeSectionLetter } = require('../config/academics');
-const { normalizeClass } = require('../services/classroom');
 
 const PROFILE_INCLUDE = { teacherProfile: true, studentProfile: true };
 
