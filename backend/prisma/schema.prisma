@@ -18,6 +18,9 @@ model User {
   id           Int       @id @default(autoincrement())
   email        String?   @unique @db.VarChar(191) // optional: students register with a mobile number
   passwordHash String    @db.VarChar(191)
+  // Password issued by the portal/administrator, kept so an administrator can
+  // read it back on the account profile (bcrypt hash alone cannot be shown).
+  issuedPassword String? @db.VarChar(120)
   role         String    @db.VarChar(20) // ADMIN | TEACHER | STUDENT
   fullName     String    @db.VarChar(120)
   phone        String?   @db.VarChar(20)
@@ -67,7 +70,7 @@ model StudentProfile {
   rollNo            String?   @db.VarChar(20)
   mobile            String?   @unique @db.VarChar(20) // login identifier for students
   guardianName      String?   @db.VarChar(120)
-  guardianPhone     String    @db.VarChar(20) // "contact" captured at registration
+  guardianPhone     String?   @db.VarChar(20) // optional parent contact number
   academicSessionId Int
   requestedClass    String    @db.VarChar(40)
   requestedSection  String    @db.VarChar(10)
