@@ -818,3 +818,6 @@ a:hover { color: var(--brand-ink); }
   .auth-card { border-radius: var(--radius-lg); }
   .table-responsive { font-size: 0.84rem; }
 }
+
+/* utilities */
+.min-w-0 { min-width: 0; }
