@@ -21,6 +21,72 @@ const sizeLabel = (bytes) => {
  * instead of linking straight to /api/files/*. Viewing renders the document
  * in-app (image, PDF or text) so nobody has to download it just to read it.
  */
+/**
+ * Shows pictures straight away so nobody has to click View to read them.
+ * PDFs and documents keep the View/Download buttons.
+ */
+export function InlineFiles({ files, title = 'Document', size = 'sm' }) {
+  const list = Array.isArray(files) ? files : [];
+  const imageFiles = list.filter((file) => isImage(file.mimeType, file.fileName));
+  const otherFiles = list.filter((file) => !isImage(file.mimeType, file.fileName));
+  const [shown, setShown] = useState([]);
+  const [failed, setFailed] = useState([]);
+  const key = imageFiles.map((file) => file.id).join('|');
+
+  useEffect(() => {
+    let cancelled = false;
+    const made = [];
+    setShown([]);
+    setFailed([]);
+    (async () => {
+      for (const file of imageFiles) {
+        try {
+          const opened = await openFilePreview(file.url, file.fileName);
+          made.push(opened.objectUrl);
+          if (cancelled) return;
+          setShown((current) => [...current, { ...file, objectUrl: opened.objectUrl }]);
+        } catch (err) {
+          if (!cancelled) setFailed((current) => [...current, file.fileName]);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+      made.forEach((url) => URL.revokeObjectURL(url));
+    };
+    // Only reload the pictures when the set of files changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  if (!list.length) return null;
+
+  return (
+    <>
+      {shown.length > 0 && (
+        <div className="d-flex flex-wrap gap-2 mb-2">
+          {shown.map((file) => (
+            <figure key={file.id} className="mb-0">
+              <img
+                src={file.objectUrl}
+                alt={file.fileName}
+                className="rounded border"
+                style={{ maxHeight: 280, maxWidth: '100%' }}
+              />
+              <figcaption className="text-muted text-truncate" style={{ fontSize: '.72rem', maxWidth: 220 }}>
+                {file.fileName}
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      )}
+      {failed.length > 0 && (
+        <div className="text-muted small mb-2">Could not show {failed.join(', ')}. Use View below.</div>
+      )}
+      {otherFiles.length > 0 && <FileActions files={otherFiles} title={title} size={size} />}
+    </>
+  );
+}
+
 export default function FileActions({ files, size = 'sm', empty = null, title = 'Document' }) {
   const list = Array.isArray(files) ? files : [];
   const [preview, setPreview] = useState(null);
