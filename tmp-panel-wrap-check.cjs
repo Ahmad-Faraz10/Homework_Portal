@@ -115,13 +115,9 @@ async function newContext(browser, token, user, viewport) {
     try { fs.rmSync(DB_DIR, { recursive: true, force: true }); } catch {}
   };
 
-  for (let i = 0; i < 60; i += 1) {
-    try {
-      const res = await fetch(`${BASE}/api/health`);
-      if (res.ok) break;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 500));
-    if (i === 59) {
+  if (!EXTERNAL_BASE) {
+    const health = await fetch(`${BASE}/api/health`).catch(() => null);
+    if (!health || !health.ok) {
       cleanup();
       throw new Error(`server did not start: ${serverLog.slice(-500)}`);
     }
