@@ -380,7 +380,7 @@ export default function AdminStudents() {
                         Sent {formatDateTime(item.submittedAt)} · <StatusPill status={item.status} />
                       </div>
                       {item.answerText && (
-                        <div className="small mt-1" style={{ whiteSpace: 'pre-wrap' }}>{item.answerText}</div>
+                        <div className="small mt-1 prose">{item.answerText}</div>
                       )}
                       {item.answerFiles?.length > 0 && (
                         <div className="mt-1">
