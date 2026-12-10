@@ -1,25 +1,69 @@
 import React, { useState } from 'react';
-import { Button, Card, Modal } from 'react-bootstrap';
+import { Alert, Button, Card, Col, Form, Modal, Row } from 'react-bootstrap';
 import { apiDelete, apiGet, apiPatch } from '../../services/api.js';
 import useFetch from '../../hooks/useFetch.js';
 import { useToast } from '../../context/ToastContext.jsx';
-import { DataTable, ErrorAlert, Loader, PageHeader, StatCard, StatusPill, formatDate } from '../../components/ui.jsx';
+import FileActions from '../../components/FileActions.jsx';
+import { DataTable, ErrorAlert, Loader, PageHeader, StatCard, StatusPill, formatDate, formatDateTime } from '../../components/ui.jsx';
+import { CLASS_LEVELS } from '../../config/academics.js';
 
-/** Admin sees every student with their name and class, and can remove an account. */
+/** Text the admin can send to the parent's mobile number. */
+const summaryFor = (detail) => {
+  if (!detail) return '';
+  const lines = [
+    `School homework report`,
+    `Student: ${detail.student.name}`,
+    `Class: ${detail.student.className || '—'}`,
+    `Login number: ${detail.student.mobile || '—'}`,
+    `Overall: ${typeof detail.percentage === 'number' ? `${detail.percentage}%` : 'no marks yet'}`,
+    '',
+  ];
+  (detail.results || []).forEach((item) => {
+    const marks = typeof item.marks === 'number' ? `${item.marks}/${item.maxMarks}` : 'not checked';
+    lines.push(`• ${item.title} (${item.subject}): ${marks}${item.comment ? ` — ${item.comment}` : ''}`);
+  });
+  return lines.join('\n');
+};
+
+/** Admin sees every student, approves new accounts, reads answers and shares reports. */
 export default function AdminStudents() {
   const toast = useToast();
   const [search, setSearch] = useState('');
+  const [classFilter, setClassFilter] = useState('');
+  const [sort, setSort] = useState('newest');
   const [selected, setSelected] = useState(null);
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [busyId, setBusyId] = useState(null);
 
   const { data, loading, error, reload } = useFetch(() => apiGet('/admin/students'), []);
-  const students = (data?.students || []).filter((student) => {
-    const term = search.trim().toLowerCase();
-    if (!term) return true;
-    return [student.name, student.mobile, student.className, student.contact].filter(Boolean).join(' ').toLowerCase().includes(term);
-  });
+  const pending = useFetch(() => apiGet('/admin/students/pending'), []);
+
+  const all = data?.students || [];
+  const waiting = pending.data?.students || [];
+
+  const students = all
+    .filter((student) => (classFilter ? student.classLevel === classFilter : true))
+    .filter((student) => {
+      const term = search.trim().toLowerCase();
+      if (!term) return true;
+      return [student.name, student.mobile, student.className, student.parentName]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(term);
+    })
+    .sort((a, b) => {
+      if (sort === 'name') return String(a.name).localeCompare(String(b.name));
+      const left = new Date(a.joinedAt || 0).getTime();
+      const right = new Date(b.joinedAt || 0).getTime();
+      return sort === 'oldest' ? left - right : right - left;
+    });
+
+  const refreshAll = () => {
+    reload();
+    pending.reload();
+  };
 
   const openProfile = async (student) => {
     setSelected(student);
@@ -34,17 +78,13 @@ export default function AdminStudents() {
     }
   };
 
-  const toggleAccount = async (student) => {
-    const removing = student.status === 'ACTIVE';
-    if (removing && !window.confirm(`Remove ${student.name}? They will not be able to sign in.`)) return;
+  const decide = async (student, approvalStatus) => {
     setBusyId(student.id);
     try {
-      const response = removing
-        ? await apiDelete(`/admin/users/${student.id}`)
-        : await apiPatch(`/admin/users/${student.id}/restore`);
-      toast.success(response.message || 'Account updated');
+      const response = await apiPatch(`/admin/students/${student.id}/approval`, { approvalStatus });
+      toast.success(response.message || 'Student updated');
       setSelected(null);
-      reload();
+      refreshAll();
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -52,54 +92,195 @@ export default function AdminStudents() {
     }
   };
 
+  const removePermanently = async (student) => {
+    if (
+      !window.confirm(
+        `Delete ${student.name} permanently? The account and every homework answer will be erased. This cannot be undone.`
+      )
+    ) {
+      return;
+    }
+    setBusyId(student.id);
+    try {
+      const response = await apiDelete(`/admin/students/${student.id}/permanent`);
+      toast.success(response.message || 'Student deleted');
+      setSelected(null);
+      refreshAll();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const toggleAccount = async (student) => {
+    const removing = student.status === 'ACTIVE';
+    if (removing && !window.confirm(`Deactivate ${student.name}? They will not be able to sign in.`)) return;
+    setBusyId(student.id);
+    try {
+      const response = removing
+        ? await apiDelete(`/admin/users/${student.id}`)
+        : await apiPatch(`/admin/users/${student.id}/restore`);
+      toast.success(response.message || 'Account updated');
+      setSelected(null);
+      refreshAll();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const share = async (student, channel) => {
+    const text = summaryFor(detail);
+    if (channel === 'whatsapp') {
+      const digits = String(student.mobile || '').replace(/[^\d]/g, '');
+      const url = `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+      window.open(url, '_blank', 'noopener');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success('Report copied. Paste it in any message.');
+    } catch (err) {
+      toast.error('Could not copy the report on this device');
+    }
+  };
+
   return (
     <>
       <PageHeader
         title="Students"
-        subtitle="Every student with their class, mobile number and marks."
-        actions={
-          <input
-            className="form-control form-control-sm"
-            style={{ maxWidth: 240 }}
-            placeholder="Search name or class"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        }
+        subtitle="Approve new accounts, read homework answers and share reports with parents."
       />
-      <ErrorAlert message={error} onRetry={reload} />
+      <ErrorAlert message={error} onRetry={refreshAll} />
 
-      <div className="mb-3">
-        <StatCard label="Students" value={students.length} icon="🎒" />
-      </div>
+      <Row className="g-3 mb-3">
+        <Col sm={4}><StatCard label="All students" value={all.length} icon="🎒" /></Col>
+        <Col sm={4}><StatCard label="Waiting for approval" value={waiting.length} icon="⏳" /></Col>
+        <Col sm={4}>
+          <StatCard
+            label="Approved"
+            value={all.filter((student) => student.approvalStatus === 'APPROVED').length}
+            icon="✅"
+          />
+        </Col>
+      </Row>
+
+      <Card className="border-0 shadow-sm mb-4">
+        <Card.Body>
+          <h2 className="h6 fw-semibold mb-1">New accounts waiting for approval</h2>
+          <p className="text-muted small">
+            A new student cannot see homework until you approve the account here.
+          </p>
+          {pending.loading ? (
+            <Loader />
+          ) : waiting.length === 0 ? (
+            <Alert variant="light" className="mb-0 small">No new accounts are waiting.</Alert>
+          ) : (
+            <div className="d-grid gap-2">
+              {waiting.map((student) => (
+                <div key={student.id} className="border rounded-3 p-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                  <div>
+                    <div className="fw-semibold">{student.name}</div>
+                    <div className="text-muted small">
+                      {student.className || 'No class'} · mobile {student.mobile || '—'} · parent {student.parentName || '—'}
+                    </div>
+                    <div className="text-muted" style={{ fontSize: '.72rem' }}>
+                      Registered {formatDateTime(student.joinedAt)}
+                    </div>
+                  </div>
+                  <div className="d-flex flex-wrap gap-2">
+                    <Button size="sm" variant="success" disabled={busyId === student.id} onClick={() => decide(student, 'APPROVED')}>
+                      Approve
+                    </Button>
+                    <Button size="sm" variant="outline-secondary" disabled={busyId === student.id} onClick={() => decide(student, 'REJECTED')}>
+                      Reject
+                    </Button>
+                    <Button size="sm" variant="outline-danger" disabled={busyId === student.id} onClick={() => removePermanently(student)}>
+                      Delete
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card.Body>
+      </Card>
 
       <Card className="border-0 shadow-sm">
         <Card.Body>
+          <div className="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
+            <h2 className="h6 fw-semibold mb-0">All students</h2>
+            <div className="d-flex flex-wrap gap-2">
+              <Form.Select
+                size="sm"
+                style={{ maxWidth: 160 }}
+                value={classFilter}
+                onChange={(event) => setClassFilter(event.target.value)}
+                aria-label="Filter by class"
+              >
+                <option value="">All classes</option>
+                {(data?.classes || CLASS_LEVELS).map((level) => (
+                  <option key={level} value={level}>Class {level}</option>
+                ))}
+              </Form.Select>
+              <Form.Select
+                size="sm"
+                style={{ maxWidth: 190 }}
+                value={sort}
+                onChange={(event) => setSort(event.target.value)}
+                aria-label="Sort students"
+              >
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+                <option value="name">Name A–Z</option>
+              </Form.Select>
+              <Form.Control
+                size="sm"
+                style={{ maxWidth: 220 }}
+                placeholder="Search name or mobile"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </div>
+          </div>
+
           {loading ? (
             <Loader />
           ) : (
             <DataTable
               rows={students}
               empty="No students found"
+              rowKey={(row) => row.id}
               columns={[
-                { label: 'Name', render: (row) => <span className="fw-semibold">{row.name}</span> },
+                {
+                  label: 'Name',
+                  render: (row) => (
+                    <div>
+                      <div className="fw-semibold">{row.name}</div>
+                      <div className="text-muted small">Parent: {row.parentName || '—'}</div>
+                    </div>
+                  ),
+                },
                 { label: 'Class', render: (row) => row.className || '—' },
-                { label: 'Mobile', render: (row) => row.mobile || '—' },
-                { label: 'Contact', render: (row) => row.contact || '—' },
-                { label: 'Answers sent', render: (row) => row.submittedCount ?? 0 },
-                { label: 'Status', render: (row) => <StatusPill status={row.status} /> },
+                { label: 'Login mobile', render: (row) => row.mobile || '—' },
+                { label: 'Answers', render: (row) => row.submittedCount ?? 0 },
+                { label: 'Registered', render: (row) => formatDateTime(row.joinedAt) },
+                { label: 'Approval', render: (row) => <StatusPill status={row.approvalStatus} /> },
+                { label: 'Account', render: (row) => <StatusPill status={row.status} /> },
                 {
                   label: '',
                   render: (row) => (
-                    <div className="d-flex gap-2 justify-content-end">
+                    <div className="d-flex flex-wrap gap-2 justify-content-end">
                       <Button size="sm" variant="outline-primary" onClick={() => openProfile(row)}>View</Button>
-                      <Button
-                        size="sm"
-                        variant={row.status === 'ACTIVE' ? 'outline-danger' : 'outline-success'}
-                        disabled={busyId === row.id}
-                        onClick={() => toggleAccount(row)}
-                      >
-                        {row.status === 'ACTIVE' ? 'Remove' : 'Restore'}
+                      {row.approvalStatus === 'PENDING' && (
+                        <Button size="sm" variant="success" disabled={busyId === row.id} onClick={() => decide(row, 'APPROVED')}>
+                          Approve
+                        </Button>
+                      )}
+                      <Button size="sm" variant="outline-danger" disabled={busyId === row.id} onClick={() => removePermanently(row)}>
+                        Delete
                       </Button>
                     </div>
                   ),
@@ -110,7 +291,7 @@ export default function AdminStudents() {
         </Card.Body>
       </Card>
 
-      <Modal show={Boolean(selected)} onHide={() => setSelected(null)} centered size="lg">
+      <Modal show={Boolean(selected)} onHide={() => setSelected(null)} centered size="lg" scrollable>
         <Modal.Header closeButton>
           <Modal.Title className="h6 mb-0">Student profile</Modal.Title>
         </Modal.Header>
@@ -118,42 +299,87 @@ export default function AdminStudents() {
           {detailLoading && <Loader />}
           {!detailLoading && detail && (
             <>
-              <dl className="row mb-3">
+              <dl className="row mb-3 small">
                 <dt className="col-5 col-sm-4">Name</dt><dd className="col-7 col-sm-8 fw-semibold">{detail.student.name}</dd>
                 <dt className="col-5 col-sm-4">Class</dt><dd className="col-7 col-sm-8">{detail.student.className || '—'}</dd>
-                <dt className="col-5 col-sm-4">Mobile</dt><dd className="col-7 col-sm-8">{detail.student.mobile || '—'}</dd>
-                <dt className="col-5 col-sm-4">Contact</dt><dd className="col-7 col-sm-8">{detail.student.contact || '—'}</dd>
-                <dt className="col-5 col-sm-4">Percentage</dt>
+                <dt className="col-5 col-sm-4">Login mobile</dt><dd className="col-7 col-sm-8">{detail.student.mobile || '—'}</dd>
+                <dt className="col-5 col-sm-4">Password</dt>
+                <dd className="col-7 col-sm-8">
+                  {detail.student.password || 'Student chose their own password'}
+                </dd>
+                <dt className="col-5 col-sm-4">Parent</dt><dd className="col-7 col-sm-8">{detail.student.parentName || '—'}</dd>
+                <dt className="col-5 col-sm-4">Overall marks</dt>
                 <dd className="col-7 col-sm-8">{typeof detail.percentage === 'number' ? `${detail.percentage}%` : 'No marks yet'}</dd>
-                <dt className="col-5 col-sm-4">Status</dt><dd className="col-7 col-sm-8"><StatusPill status={detail.student.status} /></dd>
-                <dt className="col-5 col-sm-4">Joined</dt><dd className="col-7 col-sm-8">{formatDate(detail.student.joinedAt)}</dd>
+                <dt className="col-5 col-sm-4">Approval</dt><dd className="col-7 col-sm-8"><StatusPill status={detail.student.approvalStatus} /></dd>
+                <dt className="col-5 col-sm-4">Registered</dt><dd className="col-7 col-sm-8">{formatDateTime(detail.student.joinedAt)}</dd>
               </dl>
-              <h3 className="h6 fw-semibold">Homework answers</h3>
-              <DataTable
-                rows={detail.results}
-                empty="This student has not sent any answers yet"
-                columns={[
-                  { label: 'Homework', render: (row) => row.title },
-                  { label: 'Subject', render: (row) => row.subject },
-                  { label: 'Marks', render: (row) => (typeof row.marks === 'number' ? `${row.marks} / ${row.maxMarks}` : '—') },
-                  { label: 'Status', render: (row) => <StatusPill status={row.status} /> },
-                  { label: 'Sent', render: (row) => formatDate(row.submittedAt) },
-                ]}
-              />
+
+              <div className="d-flex flex-wrap gap-2 mb-3">
+                <Button size="sm" variant="outline-success" onClick={() => share(detail.student, 'whatsapp')}>
+                  Share on WhatsApp
+                </Button>
+                <Button size="sm" variant="outline-secondary" onClick={() => share(detail.student, 'copy')}>
+                  Copy report
+                </Button>
+              </div>
+
+              <h3 className="h6 fw-semibold">Homework answers and remarks</h3>
+              {detail.results?.length ? (
+                <div className="d-grid gap-2">
+                  {detail.results.map((item) => (
+                    <div key={item.id} className="border rounded-3 p-2">
+                      <div className="d-flex justify-content-between flex-wrap gap-1">
+                        <span className="fw-semibold small">{item.title} · {item.subject}</span>
+                        <span className="small">
+                          {typeof item.marks === 'number' ? `${item.marks} / ${item.maxMarks}` : 'Not checked'}
+                        </span>
+                      </div>
+                      <div className="text-muted" style={{ fontSize: '.72rem' }}>
+                        Sent {formatDateTime(item.submittedAt)} · <StatusPill status={item.status} />
+                      </div>
+                      {item.answerText && (
+                        <div className="small mt-1" style={{ whiteSpace: 'pre-wrap' }}>{item.answerText}</div>
+                      )}
+                      {item.answerFiles?.length > 0 && (
+                        <div className="mt-1">
+                          <FileActions
+                            files={item.answerFiles.map((file) => ({ ...file, fileName: file.name }))}
+                            title={`${detail.student.name} uploaded`}
+                          />
+                        </div>
+                      )}
+                      {item.comment && <div className="small mt-1"><strong>Teacher remark:</strong> {item.comment}</div>}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-muted small mb-0">This student has not sent any answers yet.</p>
+              )}
             </>
           )}
         </Modal.Body>
-        <Modal.Footer>
-          {selected && (
-            <Button
-              variant={selected.status === 'ACTIVE' ? 'danger' : 'success'}
-              disabled={busyId === selected.id}
-              onClick={() => toggleAccount(selected)}
-            >
-              {selected.status === 'ACTIVE' ? 'Remove account' : 'Restore account'}
+        <Modal.Footer className="flex-wrap gap-2">
+          {selected && selected.approvalStatus === 'PENDING' && (
+            <Button variant="success" size="sm" disabled={busyId === selected.id} onClick={() => decide(selected, 'APPROVED')}>
+              Approve account
             </Button>
           )}
-          <Button variant="secondary" onClick={() => setSelected(null)}>Close</Button>
+          {selected && (
+            <>
+              <Button
+                variant={selected.status === 'ACTIVE' ? 'outline-danger' : 'outline-success'}
+                size="sm"
+                disabled={busyId === selected.id}
+                onClick={() => toggleAccount(selected)}
+              >
+                {selected.status === 'ACTIVE' ? 'Deactivate' : 'Restore'}
+              </Button>
+              <Button variant="danger" size="sm" disabled={busyId === selected.id} onClick={() => removePermanently(selected)}>
+                Delete permanently
+              </Button>
+            </>
+          )}
+          <Button variant="secondary" size="sm" onClick={() => setSelected(null)}>Close</Button>
         </Modal.Footer>
       </Modal>
     </>

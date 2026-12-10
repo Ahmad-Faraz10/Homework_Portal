@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Card, Col, Row } from 'react-bootstrap';
+import { Alert, Card, Col, Row } from 'react-bootstrap';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { apiGet } from '../../services/api.js';
 import useFetch from '../../hooks/useFetch.js';
@@ -18,6 +18,13 @@ export default function StudentDashboard() {
         subtitle={data?.className ? `Your class: ${data.className}` : 'Your homework is here.'}
       />
       <ErrorAlert message={error} onRetry={reload} />
+
+      {data?.approvalStatus === 'PENDING' && (
+        <Alert variant="warning">
+          <div className="fw-semibold">Your account is waiting for the admin to approve it.</div>
+          <div className="small">Your homework will appear here as soon as the office approves you.</div>
+        </Alert>
+      )}
 
       <Row className="g-3 mb-4">
         <Col sm={6} lg={3}><StatCard label="Homework" value={stats.total ?? 0} icon="📚" /></Col>
