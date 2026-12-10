@@ -4,6 +4,7 @@ import { Alert, Button, Card, Col, Form, Row, Spinner } from 'react-bootstrap';
 import { apiPost } from '../../services/api.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import { PageHeader } from '../../components/ui.jsx';
+import { CLASS_LEVELS, SECTION_LETTERS } from '../../config/academics.js';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -60,14 +61,27 @@ export default function NewHomework() {
               <Col md={4}>
                 <Form.Group controlId="hw-class">
                   <Form.Label>Class</Form.Label>
-                  <Form.Control value={form.classLevel} onChange={update('classLevel')} required placeholder="5" />
-                  <Form.Text>For example 5, 6 or 10.</Form.Text>
+                  <Form.Select value={form.classLevel} onChange={update('classLevel')} required>
+                    <option value="">Choose class</option>
+                    {CLASS_LEVELS.map((level) => (
+                      <option key={level} value={level}>
+                        Class {level}
+                      </option>
+                    ))}
+                  </Form.Select>
                 </Form.Group>
               </Col>
               <Col md={4}>
                 <Form.Group controlId="hw-section">
                   <Form.Label>Section</Form.Label>
-                  <Form.Control value={form.section} onChange={update('section')} required placeholder="A" />
+                  <Form.Select value={form.section} onChange={update('section')} required>
+                    <option value="">Choose section</option>
+                    {SECTION_LETTERS.map((letter) => (
+                      <option key={letter} value={letter}>
+                        {letter}
+                      </option>
+                    ))}
+                  </Form.Select>
                 </Form.Group>
               </Col>
               <Col md={4}>
