@@ -7,14 +7,16 @@ const os = require('os');
 const { chromium } = require('/opt/appjet/browser/node_modules/playwright');
 
 const ROOT = __dirname;
-const PORT = 4407;
-const BASE = `http://127.0.0.1:${PORT}`;
+const PORT = Number(process.env.PANEL_PORT || 4407);
+const EXTERNAL_BASE = process.env.PANEL_BASE || '';
+const BASE = EXTERNAL_BASE || `http://127.0.0.1:${PORT}`;
 const DB_DIR = path.join(os.tmpdir(), `hp-panel-${Date.now()}`);
 const DB_URL = `file:${path.join(DB_DIR, 'dev.db')}`;
 const LONG_TITLE =
   'Very long multiplication and division practice worksheet with fractions decimals and word problems for revision before the term exam';
 
 const results = [];
+let serverLog = '';
 const record = (name, ok, detail) => {
   results.push({ name, ok, detail });
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name} :: ${JSON.stringify(detail)}`);
@@ -96,17 +98,20 @@ async function newContext(browser, token, user, viewport) {
 
 (async () => {
   fs.mkdirSync(DB_DIR, { recursive: true });
-  await run('node', ['backend/scripts/prisma-prepare.mjs']);
-  await run('node', ['backend/scripts/db-push.mjs']);
-  await run('node', ['backend/prisma/seed.js']);
-
-  const server = spawn('node', ['backend/src/server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  let serverLog = '';
-  server.stdout.on('data', (d) => (serverLog += d));
-  server.stderr.on('data', (d) => (serverLog += d));
+  let server = null;
+  if (!EXTERNAL_BASE) {
+    await run('node', ['backend/scripts/prisma-prepare.mjs']);
+    await run('node', ['backend/scripts/db-push.mjs']);
+    await run('node', ['backend/prisma/seed.js']);
+    server = spawn('node', ['backend/src/server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    server.stdout.on('data', (d) => (serverLog += d));
+    server.stderr.on('data', (d) => (serverLog += d));
+  }
 
   const cleanup = () => {
-    try { server.kill('SIGKILL'); } catch {}
+    if (server) {
+      try { server.kill('SIGKILL'); } catch {}
+    }
     try { fs.rmSync(DB_DIR, { recursive: true, force: true }); } catch {}
   };
 
