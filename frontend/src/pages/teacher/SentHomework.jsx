@@ -164,12 +164,12 @@ export default function TeacherSentHomework() {
                   <div className="min-w-0">
                     <Link
                       to={`/teacher/homework/${row.id}`}
-                      className="fw-semibold text-decoration-none d-block text-truncate"
+                      className="fw-semibold text-decoration-none d-block wrap-title"
                       title={row.title}
                     >
                       {row.title}
                     </Link>
-                    <div className="small muted text-truncate">
+                    <div className="small muted wrap-title">
                       {row.subject} · due {formatDate(row.dueDate)}
                     </div>
                   </div>
@@ -177,13 +177,13 @@ export default function TeacherSentHomework() {
               },
               {
                 label: 'Class',
-                render: (row) => <span className="text-nowrap">{row.className}</span>,
+                render: (row) => <span className="wrap-title">{row.className}</span>,
               },
               {
                 label: 'Answers',
                 render: (row) => (
                   <div>
-                    <div className="fw-semibold text-nowrap">
+                    <div className="fw-semibold wrap-title">
                       {row.submittedCount ?? 0} / {row.totalStudents ?? 0}
                     </div>
                     <span className="small muted">students answered</span>
