@@ -90,9 +90,11 @@ async function measure(page, selector) {
     await api(`/students/homework/${homeworkId}/submit`, { method: 'POST', token: studentToken, body: { answer: '1) 12  2) 15  3) 18' } });
 
     const detail = await api(`/teachers/homework/${homeworkId}`, { token: teacherToken });
-    const submission = detail.submissions?.[0] || detail.homework?.submissions?.[0];
-    if (submission) {
-      await api(`/teachers/submissions/${submission.id}/grade`, { method: 'POST', token: teacherToken, body: { marks: 8, comment: 'Good work, write the steps next time.' } });
+    const sentRow = (detail.students || []).find((row) => row.submissionId);
+    if (sentRow) {
+      await api(`/teachers/submissions/${sentRow.submissionId}/grade`, { method: 'POST', token: teacherToken, body: { marks: 8, comment: 'Good work, write the steps next time.' } });
+    } else {
+      throw new Error('student submission was not found on the homework page');
     }
 
     browser = await chromium.launch();
