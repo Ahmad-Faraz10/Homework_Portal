@@ -221,7 +221,11 @@ async function main() {
       assert.equal(ctx.student.user.status, 'ACTIVE', 'the account can sign in right away');
 
       const blocked = await request('GET', '/api/students/homework', { token: ctx.student.token });
-      assert.equal(blocked.status, 403, 'homework stays hidden until the admin approves');
+      assert.equal(blocked.status, 200);
+      assert.equal(blocked.body.data.homeworks.length, 0, 'no homework is listed before approval');
+
+      const blockedDetail = await request('GET', `/api/students/homework/${ctx.homeworkId}`, { token: ctx.student.token });
+      assert.equal(blockedDetail.status, 403, 'homework stays hidden until the admin approves');
 
       const queue = await request('GET', '/api/admin/students/pending', { token: ctx.admin.token });
       assert.equal(queue.status, 200);
