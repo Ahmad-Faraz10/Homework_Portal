@@ -15,6 +15,7 @@ const { serializeUser } = require('../utils/serialize');
 const { ROLES, USER_STATUS, APPROVAL } = require('../config/constants');
 const { normalizeClass, normalizeSection, activeSession } = require('../services/classroom');
 const { normalizeClassLevel, normalizeSectionLetter } = require('../config/academics');
+const { normalizeClass } = require('../services/classroom');
 
 const PROFILE_INCLUDE = { teacherProfile: true, studentProfile: true };
 
@@ -87,7 +88,7 @@ const register = asyncHandler(async (req, res) => {
             guardianName: parentName,
             guardianPhone: null,
             academicSessionId: session.id,
-            requestedClass: classLevel,
+            requestedClass: normalizeClass(classLevel),
             requestedSection: section,
             // The administrator approves every new account before homework
             // becomes visible to the student.

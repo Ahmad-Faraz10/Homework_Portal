@@ -8,7 +8,7 @@
  */
 const prisma = require('../config/db');
 const { ApiError } = require('../utils/ApiError');
-const { classLabel } = require('./classroom');
+const { classLabel, normalizeClass } = require('./classroom');
 
 const studentProfileOf = async (studentProfileId) => {
   if (!studentProfileId) throw ApiError.forbidden('Student profile missing');
@@ -26,7 +26,10 @@ const teacherProfileOf = async (teacherProfileId) => {
 
 const studentHomeworkWhere = (profile) => ({
   status: { in: ['PUBLISHED', 'CLOSED'] },
-  classroom: { name: profile.requestedClass, section: profile.requestedSection },
+  classroom: {
+    name: normalizeClass(profile.requestedClass),
+    section: profile.requestedSection,
+  },
 });
 
 const homeworkInclude = {
@@ -63,7 +66,7 @@ const teacherHomework = async (teacherProfileId, assignmentId) => {
 const classmatesOf = (profile) =>
   prisma.studentProfile.findMany({
     where: {
-      requestedClass: profile.requestedClass,
+      requestedClass: normalizeClass(profile.requestedClass),
       requestedSection: profile.requestedSection,
       approvalStatus: 'APPROVED',
     },
