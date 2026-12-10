@@ -171,26 +171,29 @@ const submitHomework = asyncHandler(async (req, res) => {
   if (isLate && !assignment.allowLate) {
     throw ApiError.badRequest('The last date is over. Please ask your teacher.');
   }
-  const status = isLate ? SUBMISSION_STATUS.LATE : SUBMISSION_STATUS.SUBMITTED;
+
+  const existing = await prisma.submission.findUnique({
+    where: { assignmentId_studentId: { assignmentId: assignment.id, studentId: profile.id } },
+  });
+  // Sending homework again is allowed only when the teacher opened it for this
+  // assignment, and it never erases the earlier answers or remarks.
+  if (existing && !assignment.allowResubmission) {
+    throw ApiError.badRequest('You already sent this homework. Ask your teacher if you need to send it again.');
+  }
+
+  const status = isLate
+    ? SUBMISSION_STATUS.LATE
+    : existing
+      ? SUBMISSION_STATUS.RESUBMITTED
+      : SUBMISSION_STATUS.SUBMITTED;
 
   const result = await prisma.$transaction(async (tx) => {
-    const existing = await tx.submission.findUnique({
-      where: { assignmentId_studentId: { assignmentId: assignment.id, studentId: profile.id } },
-    });
     const attemptNo = existing ? existing.attemptCount + 1 : 1;
 
     const submission = existing
       ? await tx.submission.update({
           where: { id: existing.id },
-          data: {
-            status,
-            submittedAt: now,
-            isLate,
-            attemptCount: attemptNo,
-            obtainedMarks: null,
-            feedback: null,
-            evaluatedAt: null,
-          },
+          data: { status, submittedAt: now, isLate, attemptCount: attemptNo },
         })
       : await tx.submission.create({
           data: {
@@ -227,10 +230,26 @@ const submitHomework = asyncHandler(async (req, res) => {
     return submission;
   });
 
+  // The teacher is asked to look again whenever homework arrives a second time.
+  const teacherUserId = assignment.teacher && assignment.teacher.user ? assignment.teacher.user.id : null;
+  if (teacherUserId) {
+    await notify({
+      userId: teacherUserId,
+      title: existing ? 'Homework sent again - please check' : 'New homework answer',
+      message: `${profile.guardianName ? 'A student' : 'A student'} in Class ${assignment.classroom.name} - ${assignment.classroom.section} ${existing ? 'sent homework again' : 'sent homework'} for "${assignment.title}". Marks and remarks can be changed.`,
+      type: NOTIFICATION_TYPES.SUBMISSION_RECEIVED,
+      link: `/teacher/homework/${assignment.id}`,
+    });
+  }
+
   res.status(201).json({
     success: true,
-    message: isLate ? 'Homework sent (a little late). Your teacher will check it.' : 'Homework sent! Your teacher will check it.',
-    data: { submissionId: result.id, status, isLate, submittedAt: now },
+    message: existing
+      ? 'Homework sent again. Your teacher will check it and can change the marks.'
+      : isLate
+        ? 'Homework sent (a little late). Your teacher will check it.'
+        : 'Homework sent! Your teacher will check it.',
+    data: { submissionId: result.id, status, isLate, submittedAt: now, attemptNo: result.attemptCount },
   });
 });
 

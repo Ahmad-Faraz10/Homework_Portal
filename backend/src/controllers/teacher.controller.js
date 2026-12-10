@@ -10,6 +10,7 @@ const prisma = require('../config/db');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { ApiError } = require('../utils/ApiError');
 const { teacherHomework, homeworkInclude } = require('../services/access');
+const { notifyMany } = require('../services/notify');
 const { normalizeClass, normalizeSection, classLabel, activeSession, ensureSubject, ensureClassroom } = require('../services/classroom');
 const { serializeHomework, serializeSubmissionFile } = require('../utils/serialize');
 const { ASSIGNMENT_STATUS, SUBMISSION_STATUS, EVALUATION_STATUS } = require('../config/constants');
@@ -281,15 +282,76 @@ const gradeSubmission = asyncHandler(async (req, res) => {
 const updateHomework = asyncHandler(async (req, res) => {
   const teacherId = req.user.teacherProfileId;
   const assignment = await teacherHomework(teacherId, req.params.id);
+  const data = {};
+
   const status = String(req.body.status || '').toUpperCase();
-  if (![ASSIGNMENT_STATUS.CLOSED, ASSIGNMENT_STATUS.PUBLISHED].includes(status)) {
-    throw ApiError.badRequest('Homework can only be closed or reopened');
+  if (status) {
+    if (![ASSIGNMENT_STATUS.CLOSED, ASSIGNMENT_STATUS.PUBLISHED].includes(status)) {
+      throw ApiError.badRequest('Homework can only be closed or reopened');
+    }
+    data.status = status;
   }
-  const updated = await prisma.assignment.update({ where: { id: assignment.id }, data: { status } });
+
+  if (req.body.title !== undefined) {
+    const title = String(req.body.title).trim().slice(0, 160);
+    if (title.length < 3) throw ApiError.badRequest('Please write the homework title');
+    data.title = title;
+  }
+  if (req.body.instructions !== undefined) {
+    const instructions = String(req.body.instructions || '').trim();
+    if (!instructions) throw ApiError.badRequest('Please write what the class should do');
+    data.instructions = instructions;
+  }
+  if (req.body.maxMarks !== undefined) {
+    const maxMarks = Number(req.body.maxMarks);
+    if (!Number.isInteger(maxMarks) || maxMarks < 1 || maxMarks > 1000) {
+      throw ApiError.badRequest('Total marks must be a whole number from 1 to 1000');
+    }
+    data.maxMarks = maxMarks;
+  }
+  if (req.body.dueDate !== undefined) {
+    const dueDate = new Date(req.body.dueDate);
+    if (Number.isNaN(dueDate.getTime())) throw ApiError.badRequest('Please choose a valid last date');
+    data.dueDate = dueDate;
+  }
+  if (req.body.allowLate !== undefined) data.allowLate = Boolean(req.body.allowLate);
+  if (req.body.allowResubmission !== undefined) data.allowResubmission = Boolean(req.body.allowResubmission);
+
+  if (!Object.keys(data).length) throw ApiError.badRequest('Nothing to update');
+
+  const updated = await prisma.assignment.update({ where: { id: assignment.id }, data });
+
+  // Students of the class are told when the homework itself changed.
+  const edited = data.title !== undefined || data.instructions !== undefined || data.dueDate !== undefined || data.maxMarks !== undefined;
+  if (edited) {
+    const classmates = await prisma.studentProfile.findMany({
+      where: {
+        requestedClass: assignment.classroom.name,
+        requestedSection: assignment.classroom.section,
+        approvalStatus: 'APPROVED',
+      },
+      select: { user: { select: { id: true } } },
+    });
+    await notifyMany(classmates.map((item) => item.user.id), {
+      title: 'Homework updated',
+      message: `Your teacher changed "${updated.title}". Please read it again.`,
+      type: 'ASSIGNMENT_PUBLISHED',
+      link: `/student/homework/${updated.id}`,
+    });
+  }
+
   res.json({
     success: true,
-    message: status === ASSIGNMENT_STATUS.CLOSED ? 'Homework closed' : 'Homework opened again',
-    data: { status: updated.status },
+    message: data.status === ASSIGNMENT_STATUS.CLOSED ? 'Homework closed' : 'Homework updated',
+    data: {
+      status: updated.status,
+      title: updated.title,
+      instructions: updated.instructions,
+      maxMarks: updated.maxMarks,
+      dueDate: updated.dueDate,
+      allowLate: updated.allowLate,
+      allowResubmission: updated.allowResubmission,
+    },
   });
 });
 
