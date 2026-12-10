@@ -325,6 +325,37 @@ async function main() {
       assert.ok(sent.submittedAt, 'sent homework keeps its submission time');
     }),
 
+    step('student can change an answer that was already sent', async () => {
+      const form = new FormData();
+      form.append('answer', 'A plant needs water, air, soil and sunlight to grow.');
+      const res = await request('POST', `/api/students/homework/${ctx.homeworkId}/submit`, {
+        token: ctx.student.token,
+        form,
+      });
+      assert.equal(res.status, 201, JSON.stringify(res.body).slice(0, 300));
+      assert.match(res.body.message, /updated/i, 'student is told the answer was updated');
+
+      const mine = await request('GET', `/api/students/homework/${ctx.homeworkId}`, { token: ctx.student.token });
+      assert.equal(mine.status, 200);
+      assert.equal(
+        mine.body.data.homework.myAnswer,
+        'A plant needs water, air, soil and sunlight to grow.',
+        'the newest answer replaces the old one for the student',
+      );
+      assert.equal(mine.body.data.homework.canSubmit, true, 'answer stays editable before the last date');
+
+      const detail = await request('GET', `/api/teachers/homework/${ctx.homeworkId}`, { token: ctx.teacher.token });
+      const row = detail.body.data.students.find((item) => item.name === 'Riya Patel');
+      assert.match(row.answer, /soil and sunlight/, 'teacher sees the edited answer');
+    }),
+
+    step('student profile shows the parent name', async () => {
+      const res = await request('GET', '/api/students/profile', { token: ctx.student.token });
+      assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 300));
+      assert.equal(res.body.data.user.studentProfile.parentName, 'Mahesh Patel');
+      assert.equal(res.body.data.user.studentProfile.className, 'Class 7 - B');
+    }),
+
     step('marks above the maximum are rejected', async () => {
       const res = await request('POST', `/api/teachers/submissions/${ctx.submissionId}/grade`, {
         token: ctx.teacher.token,
