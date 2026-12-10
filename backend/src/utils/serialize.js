@@ -22,6 +22,7 @@ function serializeUser(user) {
           admissionNo: student.admissionNo,
           mobile: student.mobile || null,
           contact: student.guardianPhone || null,
+          parentName: student.guardianName || null,
           classLevel: student.requestedClass,
           section: student.requestedSection,
           className: classLabel(student.requestedClass, student.requestedSection),
