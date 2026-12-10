@@ -76,9 +76,9 @@ async function measure(page, selector) {
       body: {
         title: LONG_TITLE,
         instructions: 'Solve all questions on page 12.',
-        classLevel: classroom.classLevel,
+        classLevel: classroom.className,
         section: classroom.section,
-        subject: classroom.subjects?.[0] || 'Mathematics',
+        subject: listing.subjects?.[0] || 'Mathematics',
         maxMarks: 10,
         dueDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
       },
