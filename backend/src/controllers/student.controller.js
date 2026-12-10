@@ -11,7 +11,8 @@ const { ApiError } = require('../utils/ApiError');
 const { studentProfileOf, studentHomeworkWhere, studentHomework, homeworkInclude } = require('../services/access');
 const { classLabel } = require('../services/classroom');
 const { serializeHomework, serializeSubmissionFile, serializeUser } = require('../utils/serialize');
-const { ASSIGNMENT_STATUS, SUBMISSION_STATUS } = require('../config/constants');
+const { ASSIGNMENT_STATUS, SUBMISSION_STATUS, NOTIFICATION_TYPES } = require('../config/constants');
+const { notify } = require('../services/notify');
 
 const PROFILE_INCLUDE = { teacherProfile: true, studentProfile: true };
 
@@ -24,6 +25,8 @@ const percentageOf = (items) => {
 
 /** All homework for the student's class, with their own answer attached. */
 const homeworkFor = async (profile) => {
+  // New accounts stay empty-handed until the administrator approves them.
+  if (profile.approvalStatus !== 'APPROVED') return [];
   const [assignments, submissions] = await Promise.all([
     prisma.assignment.findMany({
       where: studentHomeworkWhere(profile),
@@ -110,26 +113,43 @@ const getHomework = asyncHandler(async (req, res) => {
   const assignment = await studentHomework(profile, req.params.id);
   const submission = await prisma.submission.findUnique({
     where: { assignmentId_studentId: { assignmentId: assignment.id, studentId: profile.id } },
-    include: { attempts: { orderBy: { attemptNo: 'desc' }, take: 1, include: { files: true } } },
-  });
-  const attempt = submission && submission.attempts[0];
-  const graded = submission && submission.status === SUBMISSION_STATUS.EVALUATED;
-
-  res.json({
-    success: true,
-    data: {
-      homework: serializeHomework(assignment, {
-        submissionId: submission ? submission.id : null,
-        status: submission ? submission.status : 'TODO',
-        submittedAt: submission ? submission.submittedAt : null,
-        isLate: submission ? submission.isLate : false,
-        marks: graded ? submission.obtainedMarks : null,
-        comment: graded ? submission.feedback : null,
-        myAnswer: attempt ? attempt.answerText : null,
-        myFiles: attempt ? attempt.files.map(serializeSubmissionFile) : [],
-      }),
+    include: {
+      attempts: {
+        orderBy: { attemptNo: 'desc' },
+        include: { files: true, evaluation: true },
+      },
     },
   });
+  const attempts = submission ? submission.attempts : [];
+  const attempt = attempts[0];
+  const graded = submission && submission.status === SUBMISSION_STATUS.EVALUATED;
+
+  const homework = serializeHomework(assignment, {
+    submissionId: submission ? submission.id : null,
+    status: submission ? submission.status : 'TODO',
+    submittedAt: submission ? submission.submittedAt : null,
+    isLate: submission ? submission.isLate : false,
+    marks: graded ? submission.obtainedMarks : null,
+    comment: graded ? submission.feedback : null,
+    myAnswer: attempt ? attempt.answerText : null,
+    myFiles: attempt ? attempt.files.map(serializeSubmissionFile) : [],
+    attemptCount: submission ? submission.attemptCount : 0,
+    canSubmit: !submission || Boolean(assignment.allowResubmission),
+  });
+
+  // Every earlier answer stays readable together with the teacher's marks and
+  // remarks for that attempt, so sending homework again never erases history.
+  homework.history = attempts.map((item) => ({
+    attemptNo: item.attemptNo,
+    submittedAt: item.submittedAt,
+    isLate: item.isLate,
+    answerText: item.answerText,
+    files: item.files.map(serializeSubmissionFile),
+    marks: item.evaluation && item.evaluation.status === 'PUBLISHED' ? item.evaluation.marks : null,
+    comment: item.evaluation ? item.evaluation.comments : null,
+  }));
+
+  res.json({ success: true, data: { homework } });
 });
 
 const submitHomework = asyncHandler(async (req, res) => {
