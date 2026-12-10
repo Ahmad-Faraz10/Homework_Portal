@@ -532,6 +532,10 @@ a:hover { color: var(--brand-ink); }
 .table td { vertical-align: middle; font-size: 0.885rem; }
 .table-responsive { border-radius: var(--radius); }
 .data-table td[data-empty] { text-align: right; }
+/* Slightly tighter horizontal padding keeps the five teacher columns inside
+   the card at 1280px without an inner scrollbar. */
+.data-table > :not(caption) > * > * { padding-left: 0.7rem; padding-right: 0.7rem; }
+.data-table > :not(caption) > * > *:first-child { padding-left: 0.2rem; }
 
 /* Tables collapse into stacked cards on small screens so no column ever
    forces a horizontal scrollbar. */
