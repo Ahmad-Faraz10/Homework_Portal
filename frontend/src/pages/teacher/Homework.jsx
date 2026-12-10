@@ -165,7 +165,7 @@ export default function TeacherHomework() {
                 <h2 className="h6 fw-semibold mb-0">What students have to do</h2>
                 <StatusPill status={homework.status} />
               </div>
-              <p className="mb-2" style={{ whiteSpace: 'pre-wrap' }}>{homework.instructions}</p>
+              <p className="mb-2 prose">{homework.instructions}</p>
               <div className="text-muted small">
                 Total marks: <strong>{homework.maxMarks}</strong> · Last date: <strong>{formatDateTime(homework.dueDate)}</strong>
               </div>
@@ -202,7 +202,7 @@ export default function TeacherHomework() {
                       return (
                         <div className="answer-cell">
                           {row.answerText ? (
-                            <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{row.answerText}</div>
+                            <div className="small prose">{row.answerText}</div>
                           ) : (
                             <span className="text-muted small">Only a photo was sent</span>
                           )}
