@@ -4,10 +4,16 @@
  *
  * The canonical production datasource is MySQL, which is provisioned and
  * migrated outside the container (`prisma migrate deploy`). When the portal
- * runs on the bundled SQLite demo datasource (no DATABASE_URL / file: URL),
- * the container starts with an empty filesystem, so we create the schema and
- * seed the demo dataset once — never on a database that already has users.
+ * runs on the bundled SQLite datasource (no DATABASE_URL / file: URL), the
+ * container starts with an empty filesystem, so we create the schema and seed
+ * the core dataset once — never on a database that already has users.
+ *
+ * The database file and the upload folder are placed on the persistent data
+ * directory when one is mounted (see config/env.js), so students, homework,
+ * submissions and marks survive a redeploy instead of being rebuilt from the
+ * image every release.
  */
+const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const env = require('./config/env');
@@ -21,17 +27,36 @@ function runNodeScript(scriptPath) {
   });
 }
 
+/** Create the upload folder so homework files land on persistent storage. */
+function ensureStorage() {
+  try {
+    fs.mkdirSync(env.uploadDir, { recursive: true });
+  } catch (error) {
+    console.error(`[bootstrap] could not create upload directory ${env.uploadDir}:`, error.message);
+    throw error;
+  }
+  if (env.persistentStorage) {
+    console.log(`[bootstrap] persistent storage in use (database: ${env.databaseUrl.replace(/\/\/[^@]*@/, '//***@')}, uploads: ${env.uploadDir})`);
+  } else {
+    console.warn('[bootstrap] no persistent disk detected - data lives in the container image and is reset on redeploy. Mount a disk (DATA_DIR) or set DATABASE_URL to a MySQL server to keep data.');
+  }
+}
+
 async function bootstrapDemoDatabase() {
+  ensureStorage();
+
   if (!env.isSqlite) {
     console.log('[bootstrap] external database detected - schema is managed by migrations');
     return;
   }
   if (!env.autoBootstrapDemoDb) {
-    console.log('[bootstrap] AUTO_BOOTSTRAP_DEMO_DB=false - skipping demo database setup');
+    console.log('[bootstrap] AUTO_BOOTSTRAP_DEMO_DB=false - skipping database setup');
     return;
   }
 
   try {
+    // db push is additive: existing tables and rows are kept, only missing
+    // columns/tables are added, so an existing portal database is never wiped.
     runNodeScript(path.join(scriptsDir, 'db-push.mjs'));
   } catch (error) {
     console.error('[bootstrap] schema push failed:', error.message);
@@ -48,7 +73,7 @@ async function bootstrapDemoDatabase() {
   }
 
   if (userCount > 0) {
-    console.log(`[bootstrap] demo database already seeded (${userCount} users)`);
+    console.log(`[bootstrap] database already seeded (${userCount} users) - keeping existing data`);
     return;
   }
   // seed.js always creates the core dataset (admin, sessions, subjects) and adds
@@ -58,4 +83,4 @@ async function bootstrapDemoDatabase() {
   runNodeScript(path.resolve(__dirname, '../prisma/seed.js'));
 }
 
-module.exports = { bootstrapDemoDatabase };
+module.exports = { bootstrapDemoDatabase, ensureStorage };

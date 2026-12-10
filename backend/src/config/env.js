@@ -1,4 +1,5 @@
 'use strict';
+const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
@@ -6,10 +7,49 @@ require('dotenv').config({ path: path.resolve(__dirname, '../../../.env') });
 require('dotenv').config();
 
 const nodeEnv = process.env.NODE_ENV || 'development';
-const databaseUrl = process.env.DATABASE_URL || 'file:./demo.db';
+
+/**
+ * Persistent data directory.
+ *
+ * Every deploy starts from a fresh container filesystem, so a database or an
+ * upload stored inside the image is thrown away on the next release. When the
+ * deployment mounts a persistent disk (AppJet mounts it at /data on plans that
+ * include disks) the SQLite database and the uploaded homework live there and
+ * survive redeploys. DATA_DIR overrides the location, and an external
+ * DATABASE_URL (for example MySQL) always wins over the bundled file database.
+ *
+ * Without a writable data directory the portal keeps working on the bundled
+ * demo file, but its contents are part of the image and reset on redeploy.
+ */
+function resolveDataDir() {
+  const candidates = [process.env.DATA_DIR, '/data'];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      fs.mkdirSync(candidate, { recursive: true });
+      fs.accessSync(candidate, fs.constants.W_OK);
+      return path.resolve(candidate);
+    } catch (error) {
+      // Not mounted, or not writable by this user - try the next candidate.
+    }
+  }
+  return null;
+}
+
+const dataDir = resolveDataDir();
+const defaultDatabaseFile = path.resolve(__dirname, '../../prisma/demo.db');
+const sqliteFile = dataDir ? path.join(dataDir, 'school.db') : defaultDatabaseFile;
+const databaseUrl = process.env.DATABASE_URL || `file:${sqliteFile}`;
 // The generated Prisma client resolves env("DATABASE_URL") itself, so the
 // resolved fallback must be visible on the process before any query runs.
 process.env.DATABASE_URL = databaseUrl;
+
+const defaultUploadDir = path.resolve(process.cwd(), 'backend/uploads');
+const uploadDir = process.env.UPLOAD_DIR
+  ? path.resolve(process.cwd(), process.env.UPLOAD_DIR)
+  : dataDir
+    ? path.join(dataDir, 'uploads')
+    : defaultUploadDir;
 
 let jwtSecret = process.env.JWT_SECRET;
 if (!jwtSecret) {
@@ -28,6 +68,10 @@ const env = {
   port: Number(process.env.PORT || 3000),
   databaseUrl,
   isSqlite: !/^mysql:\/\//i.test(databaseUrl),
+  dataDir,
+  // True when the database and uploads sit on a mounted persistent disk or an
+  // external server, so they are not part of the replaceable container image.
+  persistentStorage: Boolean(dataDir) || !/^file:/i.test(databaseUrl),
   jwtSecret,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   corsOrigins: (process.env.CORS_ORIGINS || '')
@@ -42,7 +86,7 @@ const env = {
   // Teachers and students are never invented on a fresh deployment: the portal
   // starts with the admin account only, and real accounts are created in the app.
   seedDemoData: (process.env.SEED_DEMO_DATA || 'false') !== 'false',
-  uploadDir: path.resolve(process.cwd(), process.env.UPLOAD_DIR || 'backend/uploads'),
+  uploadDir,
   maxUploadMb: Number(process.env.MAX_UPLOAD_MB || 5),
   trustProxy: Number(process.env.TRUST_PROXY || 1),
   autoBootstrapDemoDb: (process.env.AUTO_BOOTSTRAP_DEMO_DB || 'true') !== 'false',
