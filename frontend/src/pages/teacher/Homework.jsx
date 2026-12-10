@@ -200,7 +200,7 @@ export default function TeacherHomework() {
                     render: (row) => {
                       if (!row.submissionId) return <span className="text-muted small">Not sent</span>;
                       return (
-                        <div style={{ maxWidth: 320 }}>
+                        <div className="answer-cell">
                           {row.answerText ? (
                             <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{row.answerText}</div>
                           ) : (
@@ -231,7 +231,7 @@ export default function TeacherHomework() {
                       if (!row.submissionId) return <span className="text-muted">—</span>;
                       const draft = draftFor(row);
                       return (
-                        <div style={{ minWidth: 200 }}>
+                        <div className="marks-cell">
                           <div className="d-flex align-items-center gap-1 mb-1">
                             <Form.Control
                               type="number"

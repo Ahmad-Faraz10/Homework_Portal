@@ -70,23 +70,38 @@ export default function TeacherDashboard() {
                   {
                     label: 'Homework',
                     render: (row) => (
-                      <Link to={`/teacher/homework/${row.id}`} className="fw-semibold text-decoration-none">
-                        {row.title}
-                      </Link>
+                      <div className="min-w-0">
+                        <Link
+                          to={`/teacher/homework/${row.id}`}
+                          className="fw-semibold text-decoration-none d-block text-truncate"
+                          title={row.title}
+                        >
+                          {row.title}
+                        </Link>
+                        <div className="small muted text-truncate">
+                          {row.subject} · due {formatDate(row.dueDate)}
+                        </div>
+                      </div>
                     ),
                   },
-                  { label: 'Class', render: (row) => row.className },
-                  { label: 'Subject', render: (row) => <span className="muted">{row.subject}</span> },
-                  { label: 'Last date', render: (row) => <span className="muted">{formatDate(row.dueDate)}</span> },
-                  { label: 'Answers', render: (row) => `${row.submittedCount ?? 0} / ${row.totalStudents ?? 0}` },
                   {
-                    label: 'To check',
-                    render: (row) =>
-                      row.waitingCount ? (
-                        <span className="pill pill-amber">{row.waitingCount} waiting</span>
-                      ) : (
-                        <span className="muted">—</span>
-                      ),
+                    label: 'Class',
+                    render: (row) => <span className="text-nowrap">{row.className}</span>,
+                  },
+                  {
+                    label: 'Answers',
+                    render: (row) => (
+                      <div>
+                        <div className="fw-semibold text-nowrap">
+                          {row.submittedCount ?? 0} / {row.totalStudents ?? 0}
+                        </div>
+                        {row.waitingCount ? (
+                          <span className="pill pill-amber mt-1">{row.waitingCount} to check</span>
+                        ) : (
+                          <span className="small muted">all checked</span>
+                        )}
+                      </div>
+                    ),
                   },
                   { label: 'Status', render: (row) => <StatusPill status={row.status} /> },
                   {
