@@ -28,8 +28,8 @@ export default function StudentProfile() {
                 <dd className="col-7 fw-semibold">{data?.className || user?.className || '—'}</dd>
                 <dt className="col-5">Mobile number</dt>
                 <dd className="col-7">{data?.user?.studentProfile?.mobile || data?.user?.phone || '—'}</dd>
-                <dt className="col-5">Contact number</dt>
-                <dd className="col-7">{data?.user?.studentProfile?.contact || '—'}</dd>
+                <dt className="col-5">Parent&apos;s name</dt>
+                <dd className="col-7">{data?.user?.studentProfile?.parentName || '—'}</dd>
                 <dt className="col-5">Admission no.</dt>
                 <dd className="col-7">{data?.user?.studentProfile?.admissionNo || '—'}</dd>
               </dl>

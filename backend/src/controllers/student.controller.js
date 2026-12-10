@@ -135,7 +135,9 @@ const getHomework = asyncHandler(async (req, res) => {
     myAnswer: attempt ? attempt.answerText : null,
     myFiles: attempt ? attempt.files.map(serializeSubmissionFile) : [],
     attemptCount: submission ? submission.attemptCount : 0,
-    canSubmit: !submission || Boolean(assignment.allowResubmission),
+    canSubmit:
+      assignment.status !== ASSIGNMENT_STATUS.CLOSED &&
+      (new Date() <= new Date(assignment.dueDate) || Boolean(assignment.allowLate)),
   });
 
   // Every earlier answer stays readable together with the teacher's marks and
@@ -176,11 +178,8 @@ const submitHomework = asyncHandler(async (req, res) => {
   const existing = await prisma.submission.findUnique({
     where: { assignmentId_studentId: { assignmentId: assignment.id, studentId: profile.id } },
   });
-  // Sending homework again is allowed only when the teacher opened it for this
-  // assignment, and it never erases the earlier answers or remarks.
-  if (existing && !assignment.allowResubmission) {
-    throw ApiError.badRequest('You already sent this homework. Ask your teacher if you need to send it again.');
-  }
+  // A student owns their answer: they may open it again and change it until the
+  // last date, so the newest answer is the one the teacher sees and marks.
 
   const status = isLate
     ? SUBMISSION_STATUS.LATE
@@ -246,7 +245,7 @@ const submitHomework = asyncHandler(async (req, res) => {
   res.status(201).json({
     success: true,
     message: existing
-      ? 'Homework sent again. Your teacher will check it and can change the marks.'
+      ? 'Your answer was updated. Your teacher will check it again.'
       : isLate
         ? 'Homework sent (a little late). Your teacher will check it.'
         : 'Homework sent! Your teacher will check it.',
