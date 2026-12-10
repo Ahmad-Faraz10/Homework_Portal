@@ -31,7 +31,6 @@ const teacherRow = (user) => ({
   name: user.fullName,
   email: user.email || null,
   employeeId: user.teacherProfile ? user.teacherProfile.employeeId : null,
-  department: user.teacherProfile ? user.teacherProfile.department : null,
   status: user.status,
   homeworkCount: user.teacherProfile && user.teacherProfile._count ? user.teacherProfile._count.assignments : 0,
   joinedAt: user.createdAt,
@@ -44,10 +43,13 @@ const studentRow = (user) => {
     studentProfileId: profile ? profile.id : null,
     name: user.fullName,
     mobile: user.phone || (profile ? profile.mobile : null),
+    parentName: profile ? profile.guardianName : null,
     contact: profile ? profile.guardianPhone : null,
     className: profile ? classLabel(profile.requestedClass, profile.requestedSection) : null,
     classLevel: profile ? profile.requestedClass : null,
     section: profile ? profile.requestedSection : null,
+    approvalStatus: profile ? profile.approvalStatus : 'APPROVED',
+    password: user.issuedPassword || null,
     status: user.status,
     submittedCount: profile && profile._count ? profile._count.submissions : 0,
     joinedAt: user.createdAt,
@@ -130,6 +132,7 @@ const createTeacher = asyncHandler(async (req, res) => {
       fullName,
       email,
       passwordHash,
+      issuedPassword: password,
       role: ROLES.TEACHER,
       status: USER_STATUS.ACTIVE,
       teacherProfile: {
@@ -191,12 +194,33 @@ const getTeacher = asyncHandler(async (req, res) => {
 });
 
 const listStudents = asyncHandler(async (req, res) => {
+  const approval = String(req.query.approval || '').toUpperCase();
+  const classLevel = String(req.query.classLevel || '').trim();
+  const sort = String(req.query.sort || 'newest').toLowerCase();
+
+  const where = { role: ROLES.STUDENT };
+  if (classLevel) where.studentProfile = { requestedClass: classLevel };
+  if (['PENDING', 'APPROVED', 'REJECTED'].includes(approval)) {
+    where.studentProfile = { ...(where.studentProfile || {}), approvalStatus: approval };
+  }
+
   const users = await prisma.user.findMany({
-    where: { role: ROLES.STUDENT },
+    where,
     include: { studentProfile: { include: { _count: { select: { submissions: true } } } } },
-    orderBy: { fullName: 'asc' },
+    orderBy: sort === 'name' ? { fullName: 'asc' } : { createdAt: 'desc' },
   });
-  res.json({ success: true, data: { students: users.map(studentRow) } });
+
+  const rows = users.map(studentRow);
+  res.json({
+    success: true,
+    data: {
+      students: rows,
+      pendingCount: rows.filter((item) => item.approvalStatus === 'PENDING').length,
+      classes: [...new Set(rows.map((item) => item.classLevel).filter(Boolean))].sort(
+        (a, b) => Number(a) - Number(b)
+      ),
+    },
+  });
 });
 
 const getStudent = asyncHandler(async (req, res) => {
@@ -211,7 +235,10 @@ const getStudent = asyncHandler(async (req, res) => {
         where: { studentId: user.studentProfile.id },
         include: {
           assignment: { include: { subject: true, classroom: true } },
-          attempts: { orderBy: { attemptNo: 'desc' }, take: 1 },
+          attempts: {
+            orderBy: { attemptNo: 'desc' },
+            include: { files: true, evaluation: true },
+          },
         },
         orderBy: { submittedAt: 'desc' },
       })
@@ -237,6 +264,17 @@ const getStudent = asyncHandler(async (req, res) => {
         submittedAt: item.submittedAt,
         comment: item.status === SUBMISSION_STATUS.EVALUATED ? item.feedback : null,
         answerText: item.attempts[0] ? item.attempts[0].answerText : null,
+        answerFiles: item.attempts[0]
+          ? item.attempts[0].files.map((file) => ({ id: file.id, name: file.fileName, mimeType: file.mimeType }))
+          : [],
+        attempts: item.attempts.map((attempt) => ({
+          attemptNo: attempt.attemptNo,
+          submittedAt: attempt.submittedAt,
+          answerText: attempt.answerText,
+          files: attempt.files.map((file) => ({ id: file.id, name: file.fileName, mimeType: file.mimeType })),
+          marks: attempt.evaluation ? attempt.evaluation.marks : null,
+          comment: attempt.evaluation ? attempt.evaluation.comments : null,
+        })),
       })),
     },
   });
