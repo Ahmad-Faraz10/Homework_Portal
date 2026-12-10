@@ -1,10 +1,11 @@
 import React from 'react';
-import { Spinner, Table, Alert, Pagination } from 'react-bootstrap';
+import { Alert, Pagination, Spinner, Table } from 'react-bootstrap';
+import { Inbox } from 'lucide-react';
 
 export function Loader({ label = 'Loading…' }) {
   return (
-    <div className="d-flex align-items-center gap-2 text-muted py-4">
-      <Spinner animation="border" size="sm" /> <span>{label}</span>
+    <div className="d-flex align-items-center gap-2 muted py-4">
+      <Spinner animation="border" size="sm" /> <span className="small">{label}</span>
     </div>
   );
 }
@@ -12,7 +13,7 @@ export function Loader({ label = 'Loading…' }) {
 export function ErrorAlert({ message, onRetry }) {
   if (!message) return null;
   return (
-    <Alert variant="danger" className="d-flex justify-content-between align-items-center">
+    <Alert variant="danger" className="d-flex justify-content-between align-items-center gap-2">
       <span>{message}</span>
       {onRetry && (
         <button type="button" className="btn btn-sm btn-outline-danger" onClick={onRetry}>
@@ -23,48 +24,110 @@ export function ErrorAlert({ message, onRetry }) {
   );
 }
 
-export function PageHeader({ title, subtitle, actions }) {
+export function PageHeader({ title, subtitle, actions, eyebrow }) {
   return (
-    <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+    <div className="page-head">
       <div>
-        <h1 className="h4 mb-1 fw-bold">{title}</h1>
-        {subtitle && <div className="text-muted small">{subtitle}</div>}
+        {eyebrow && <div className="eyebrow mb-1">{eyebrow}</div>}
+        <h1 className="page-title">{title}</h1>
+        {subtitle && <div className="page-sub">{subtitle}</div>}
       </div>
       {actions && <div className="d-flex flex-wrap gap-2">{actions}</div>}
     </div>
   );
 }
 
-export function StatCard({ label, value, icon, hint }) {
+/**
+ * Metric tile. `icon` accepts a Lucide element (preferred) or a short string.
+ * `tone` paints the icon chip: brand | accent | ok | warn | danger.
+ */
+export function StatCard({ label, value, icon, hint, tone = 'brand', trend }) {
   return (
-    <div className="stat-card d-flex justify-content-between align-items-center">
-      <div>
-        <div className="stat-label">{label}</div>
-        <div className="stat-value">{value}</div>
-        {hint && <div className="text-muted small mt-1">{hint}</div>}
+    <div className="stat-card">
+      <div className="d-flex justify-content-between align-items-start gap-2">
+        <div className="min-w-0">
+          <div className="stat-label">{label}</div>
+          <div className="stat-value">{value}</div>
+        </div>
+        {icon && <div className={`stat-icon tone-${tone}`}>{icon}</div>}
       </div>
-      {icon && <div className="stat-icon">{icon}</div>}
+      {(hint || trend) && (
+        <div className="stat-hint d-flex align-items-center gap-2 flex-wrap">
+          {trend && <span className="stat-trend">{trend}</span>}
+          {hint && <span>{hint}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Rounded panel with an optional title row and trailing action. */
+export function SectionCard({ title, subtitle, action, children, className = '', bodyClassName = '' }) {
+  return (
+    <section className={`surface-card h-100 ${className}`}>
+      {(title || action) && (
+        <div className="card-header-line">
+          <div>
+            {title && <h2 className="section-title">{title}</h2>}
+            {subtitle && <div className="section-sub">{subtitle}</div>}
+          </div>
+          {action}
+        </div>
+      )}
+      <div className={`card-body ${bodyClassName}`}>{children}</div>
+    </section>
+  );
+}
+
+export function Progress({ value = 0, max = 100, tone, onFeature = false }) {
+  const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
+  return (
+    <div
+      className={`meter ${tone ? `tone-${tone}` : ''} ${onFeature ? 'on-feature' : ''}`}
+      role="progressbar"
+      aria-valuenow={Math.round(pct)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+    >
+      <span style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
+export function Ring({ percent = 0, label, onFeature = false }) {
+  const pct = Math.max(0, Math.min(100, Math.round(percent)));
+  return (
+    <div className={`ring ${onFeature ? 'on-feature' : ''}`} style={{ '--pct': pct }} aria-label={`${pct}%`}>
+      <span>{label || `${pct}%`}</span>
     </div>
   );
 }
 
 const STATUS_TONE = {
   ACTIVE: 'green', APPROVED: 'green', EVALUATED: 'green', PUBLISHED: 'green', SUBMITTED: 'blue',
-  PENDING: 'amber', UNDER_REVIEW: 'amber', RESUBMISSION_REQUESTED: 'amber', DRAFT: 'grey',
-  LATE: 'red', REJECTED: 'red', INACTIVE: 'grey', CLOSED: 'grey',
+  RESUBMITTED: 'blue', PENDING: 'amber', UNDER_REVIEW: 'amber', RESUBMISSION_REQUESTED: 'amber',
+  DRAFT: 'grey', LATE: 'red', REJECTED: 'red', INACTIVE: 'grey', CLOSED: 'grey',
 };
 
 export function StatusPill({ status }) {
   if (!status) return null;
   const tone = STATUS_TONE[status] || 'grey';
-  return <span className={`pill pill-${tone}`}>{String(status).replaceAll('_', ' ')}</span>;
+  return (
+    <span className={`pill pill-${tone}`}>
+      <span className="dot" />
+      {String(status).replaceAll('_', ' ').toLowerCase()}
+    </span>
+  );
 }
 
 export function EmptyState({ title = 'Nothing here yet', hint }) {
   return (
     <div className="empty-state">
-      <div className="fw-semibold mb-1">{title}</div>
-      {hint && <div className="small">{hint}</div>}
+      <div className="empty-icon">
+        <Inbox size={20} strokeWidth={1.8} />
+      </div>
+      <div className="fw-semibold" style={{ color: 'var(--ink)' }}>{title}</div>
+      {hint && <div className="small mt-1">{hint}</div>}
     </div>
   );
 }
@@ -107,7 +170,7 @@ export function PaginationBar({ page, limit, total, onChange }) {
 
   return (
     <div className="d-flex justify-content-between align-items-center mt-3 flex-wrap gap-2">
-      <div className="text-muted small">
+      <div className="muted small">
         Page {page} of {pages} · {total} records
       </div>
       <Pagination size="sm" className="mb-0">
