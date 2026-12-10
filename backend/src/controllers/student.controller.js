@@ -23,6 +23,12 @@ const percentageOf = (items) => {
   return { graded: graded.length, obtained, possible, percentage: possible > 0 ? Math.round((obtained / possible) * 100) : null };
 };
 
+/** Marks the teacher already published stay on the record until they change them. */
+const hasMarks = (submission) =>
+  Boolean(submission) &&
+  submission.obtainedMarks !== null &&
+  submission.obtainedMarks !== undefined;
+
 /** All homework for the student's class, with their own answer attached. */
 const homeworkFor = async (profile) => {
   // New accounts stay empty-handed until the administrator approves them.
@@ -44,7 +50,7 @@ const homeworkFor = async (profile) => {
   return assignments.map((assignment) => {
     const submission = byAssignment.get(assignment.id);
     const attempt = submission && submission.attempts[0];
-    const graded = submission && submission.status === SUBMISSION_STATUS.EVALUATED;
+    const graded = hasMarks(submission);
     return serializeHomework(assignment, {
       submissionId: submission ? submission.id : null,
       status: submission ? submission.status : 'TODO',
@@ -123,7 +129,7 @@ const getHomework = asyncHandler(async (req, res) => {
   });
   const attempts = submission ? submission.attempts : [];
   const attempt = attempts[0];
-  const graded = submission && submission.status === SUBMISSION_STATUS.EVALUATED;
+  const graded = hasMarks(submission);
 
   const homework = serializeHomework(assignment, {
     submissionId: submission ? submission.id : null,
