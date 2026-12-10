@@ -258,6 +258,11 @@ a:hover { color: var(--brand-ink); }
 .eyebrow { font-size: 0.72rem; font-weight: 650; letter-spacing: 0.12em; text-transform: uppercase; color: var(--brand); }
 .section-title { font-size: 0.98rem; font-weight: 650; letter-spacing: -0.015em; margin: 0; }
 .section-sub { font-size: 0.78rem; color: var(--muted); }
+
+/* Long homework titles wrap onto extra lines instead of being cut off with
+   an ellipsis or pushing the row wider than the card. */
+.wrap-title { overflow-wrap: anywhere; word-break: break-word; white-space: normal; line-height: 1.35; }
+.page-title, .page-sub { overflow-wrap: anywhere; word-break: break-word; }
 .muted { color: var(--muted) !important; }
 
 /* ============================ Surfaces ================================= */
@@ -529,7 +534,7 @@ a:hover { color: var(--brand-ink); }
 }
 .table tbody tr { transition: background 0.14s var(--ease); }
 .table-hover > tbody > tr:hover > * { background: #f8f9fd; }
-.table td { vertical-align: middle; font-size: 0.885rem; }
+.table td { vertical-align: middle; font-size: 0.885rem; overflow-wrap: anywhere; word-break: break-word; }
 .table-responsive { border-radius: var(--radius); }
 .data-table td[data-empty] { text-align: right; }
 /* Slightly tighter horizontal padding keeps the five teacher columns inside

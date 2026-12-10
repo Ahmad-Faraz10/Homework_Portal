@@ -35,11 +35,11 @@ export default function StudentMarks() {
               rows={data.results}
               empty="No marks yet. Send your homework and your teacher will check it."
               columns={[
-                { label: 'Homework', render: (row) => <span className="fw-semibold">{row.title}</span> },
+                { label: 'Homework', render: (row) => <span className="fw-semibold wrap-title d-inline-block">{row.title}</span> },
                 { label: 'Subject', render: (row) => row.subject },
                 { label: 'Sent', render: (row) => formatDate(row.submittedAt) },
                 { label: 'Marks', render: (row) => `${row.marks} / ${row.maxMarks}` },
-                { label: 'Teacher said', render: (row) => row.comment || '—' },
+                { label: 'Teacher said', render: (row) => <span className="wrap-title d-inline-block">{row.comment || '—'}</span> },
                 { label: 'Status', render: (row) => <StatusPill status={row.status} /> },
               ]}
             />

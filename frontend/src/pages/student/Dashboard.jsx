@@ -101,7 +101,7 @@ export default function StudentDashboard() {
                     <div key={item.id} className="list-row">
                       <span className="avatar-soft"><Sparkles size={16} strokeWidth={1.9} /></span>
                       <div className="flex-grow-1 min-w-0">
-                        <div className="fw-semibold text-truncate">{item.title}</div>
+                        <div className="fw-semibold wrap-title">{item.title}</div>
                         <div className="muted" style={{ fontSize: '.78rem' }}>
                           {item.subject} · last date {formatDate(item.dueDate)} · {item.maxMarks} marks
                         </div>
@@ -133,7 +133,7 @@ export default function StudentDashboard() {
                           <CheckCircle2 size={16} strokeWidth={1.9} />
                         </span>
                         <div className="flex-grow-1 min-w-0">
-                          <div className="fw-semibold text-truncate" style={{ fontSize: '.9rem' }}>{item.title}</div>
+                          <div className="fw-semibold wrap-title" style={{ fontSize: '.9rem' }}>{item.title}</div>
                           <div className="muted" style={{ fontSize: '.76rem' }}>
                             {item.subject} · sent {formatDate(item.submittedAt)}
                           </div>
@@ -162,7 +162,7 @@ export default function StudentDashboard() {
                   {data.recentMarks.map((item) => (
                     <div key={item.id} className="list-row">
                       <div className="flex-grow-1 min-w-0">
-                        <div className="fw-semibold text-truncate" style={{ fontSize: '.9rem' }}>{item.title}</div>
+                        <div className="fw-semibold wrap-title" style={{ fontSize: '.9rem' }}>{item.title}</div>
                         <div className="muted" style={{ fontSize: '.76rem' }}>{item.subject}</div>
                       </div>
                       <div className="text-end">
