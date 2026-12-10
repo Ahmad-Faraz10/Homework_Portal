@@ -337,6 +337,64 @@ const setStudentApproval = asyncHandler(async (req, res) => {
 });
 
 /** Permanently deleting a student erases the account and its homework answers. */
+const deleteTeacherPermanently = asyncHandler(async (req, res) => {
+  const user = await prisma.user.findFirst({
+    where: { id: Number(req.params.id), role: ROLES.TEACHER },
+    include: { teacherProfile: { select: { id: true } } },
+  });
+  if (!user) throw ApiError.notFound('Teacher not found');
+
+  const profileId = user.teacherProfile ? user.teacherProfile.id : null;
+
+  await prisma.$transaction(async (tx) => {
+    if (profileId) {
+      // Homework this teacher gave, with the answers and marks attached to it.
+      const assignments = await tx.assignment.findMany({ where: { teacherId: profileId }, select: { id: true } });
+      const assignmentIds = assignments.map((item) => item.id);
+      if (assignmentIds.length) {
+        const submissions = await tx.submission.findMany({
+          where: { assignmentId: { in: assignmentIds } },
+          select: { id: true },
+        });
+        const submissionIds = submissions.map((item) => item.id);
+        if (submissionIds.length) {
+          const attempts = await tx.submissionAttempt.findMany({
+            where: { submissionId: { in: submissionIds } },
+            select: { id: true },
+          });
+          const attemptIds = attempts.map((item) => item.id);
+          if (attemptIds.length) {
+            await tx.evaluation.deleteMany({ where: { attemptId: { in: attemptIds } } });
+            await tx.submissionFile.deleteMany({ where: { attemptId: { in: attemptIds } } });
+          }
+          await tx.submissionAttempt.deleteMany({ where: { submissionId: { in: submissionIds } } });
+          await tx.submission.deleteMany({ where: { id: { in: submissionIds } } });
+        }
+        await tx.assignmentAttachment.deleteMany({ where: { assignmentId: { in: assignmentIds } } });
+        await tx.assignment.deleteMany({ where: { id: { in: assignmentIds } } });
+      }
+
+      // Marks this teacher published on other teachers' homework.
+      await tx.evaluation.deleteMany({ where: { evaluatorId: profileId } });
+      // Their classrooms (enrollments, subjects and requests follow the classroom).
+      await tx.classroom.deleteMany({ where: { teacherId: profileId } });
+      await tx.teacherClassSubject.deleteMany({ where: { teacherId: profileId } });
+      await tx.classroomRequest.deleteMany({ where: { teacherId: profileId } });
+      await tx.notification.deleteMany({ where: { userId: user.id } });
+      await tx.teacherProfile.delete({ where: { id: profileId } });
+    }
+    await tx.user.delete({ where: { id: user.id } });
+  });
+
+  recordAudit(req, { action: 'TEACHER_DELETED', entity: 'User', entityId: user.id, meta: { name: user.fullName } });
+
+  res.json({
+    success: true,
+    message: `${user.fullName} and their homework were deleted permanently.`,
+    data: { id: user.id },
+  });
+});
+
 const deleteStudentPermanently = asyncHandler(async (req, res) => {
   const user = await prisma.user.findFirst({
     where: { id: Number(req.params.id), role: ROLES.STUDENT },
@@ -424,6 +482,7 @@ module.exports = {
   restoreUser,
   listPendingStudents,
   setStudentApproval,
+  deleteTeacherPermanently,
   deleteStudentPermanently,
   storageInfo,
 };

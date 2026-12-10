@@ -12,6 +12,7 @@ router.get('/overview', controller.overview);
 router.get('/teachers', controller.listTeachers);
 router.post('/teachers', controller.createTeacher);
 router.get('/teachers/:id', controller.getTeacher);
+router.delete('/teachers/:id/permanent', controller.deleteTeacherPermanently);
 router.get('/students', controller.listStudents);
 router.get('/students/pending', controller.listPendingStudents);
 router.patch('/students/:id/approval', controller.setStudentApproval);
