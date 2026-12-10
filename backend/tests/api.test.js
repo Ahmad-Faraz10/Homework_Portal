@@ -346,7 +346,8 @@ async function main() {
 
       const detail = await request('GET', `/api/teachers/homework/${ctx.homeworkId}`, { token: ctx.teacher.token });
       const row = detail.body.data.students.find((item) => item.name === 'Riya Patel');
-      assert.match(row.answer, /soil and sunlight/, 'teacher sees the edited answer');
+      assert.match(row.answerText, /soil and sunlight/, 'teacher sees the edited answer');
+      assert.equal(row.files.length, 1, 'the photo sent earlier is still there');
     }),
 
     step('student profile shows the parent name', async () => {

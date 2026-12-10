@@ -188,12 +188,17 @@ const submitHomework = asyncHandler(async (req, res) => {
       : SUBMISSION_STATUS.SUBMITTED;
 
   const result = await prisma.$transaction(async (tx) => {
-    const attemptNo = existing ? existing.attemptCount + 1 : 1;
+    const latestAttempt = existing
+      ? await tx.submissionAttempt.findFirst({
+          where: { submissionId: existing.id },
+          orderBy: { attemptNo: 'desc' },
+        })
+      : null;
 
     const submission = existing
       ? await tx.submission.update({
           where: { id: existing.id },
-          data: { status, submittedAt: now, isLate, attemptCount: attemptNo },
+          data: { status, submittedAt: now, isLate },
         })
       : await tx.submission.create({
           data: {
@@ -206,26 +211,38 @@ const submitHomework = asyncHandler(async (req, res) => {
           },
         });
 
-    await tx.submissionAttempt.create({
-      data: {
-        submissionId: submission.id,
-        attemptNo,
-        answerText: answerText || null,
-        submittedAt: now,
-        isLate,
-        status: 'SUBMITTED',
-        files: files.length
-          ? {
-              create: files.map((file) => ({
-                fileName: file.originalname,
-                storedName: file.filename,
-                mimeType: file.mimetype,
-                size: file.size,
-              })),
-            }
-          : undefined,
-      },
-    });
+    const fileRows = files.map((file) => ({
+      fileName: file.originalname,
+      storedName: file.filename,
+      mimeType: file.mimetype,
+      size: file.size,
+    }));
+
+    if (latestAttempt) {
+      // Changing an answer replaces the text in place and keeps the photos the
+      // student already sent, adding any new ones to the same answer.
+      await tx.submissionAttempt.update({
+        where: { id: latestAttempt.id },
+        data: {
+          answerText: answerText || latestAttempt.answerText,
+          submittedAt: now,
+          isLate,
+          files: fileRows.length ? { create: fileRows } : undefined,
+        },
+      });
+    } else {
+      await tx.submissionAttempt.create({
+        data: {
+          submissionId: submission.id,
+          attemptNo: 1,
+          answerText: answerText || null,
+          submittedAt: now,
+          isLate,
+          status: 'SUBMITTED',
+          files: fileRows.length ? { create: fileRows } : undefined,
+        },
+      });
+    }
 
     return submission;
   });
