@@ -531,6 +531,52 @@ a:hover { color: var(--brand-ink); }
 .table-hover > tbody > tr:hover > * { background: #f8f9fd; }
 .table td { vertical-align: middle; font-size: 0.885rem; }
 .table-responsive { border-radius: var(--radius); }
+.data-table td[data-empty] { text-align: right; }
+
+/* Tables collapse into stacked cards on small screens so no column ever
+   forces a horizontal scrollbar. */
+@media (max-width: 767.98px) {
+  .data-table-wrap { overflow-x: visible; }
+  .data-table,
+  .data-table tbody,
+  .data-table tr,
+  .data-table td { display: block; width: 100%; }
+  .data-table thead { display: none; }
+  .data-table tr {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: #fff;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+  }
+  .data-table tr:last-child { margin-bottom: 0; }
+  .data-table td {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 5px 0 !important;
+    border: 0 !important;
+    text-align: right;
+    white-space: normal;
+  }
+  .data-table td::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    max-width: 46%;
+    text-align: left;
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    padding-top: 3px;
+  }
+  .data-table td[data-empty]::before,
+  .data-table td:not([data-label])::before { content: none; }
+  .data-table td[data-empty] { padding-top: 8px !important; }
+  .data-table td > * { min-width: 0 !important; max-width: 100% !important; }
+}
 
 /* ============================ Empty / loading ========================= */
 
@@ -817,6 +863,15 @@ a:hover { color: var(--brand-ink); }
   .hero-title { font-size: 2rem; }
   .auth-card { border-radius: var(--radius-lg); }
   .table-responsive { font-size: 0.84rem; }
+}
+
+/* Narrow desktop / tablet: keep wide tables inside their card by allowing
+   the widest text cell to shrink instead of scrolling. */
+.answer-cell { max-width: 320px; }
+.marks-cell { min-width: 200px; }
+@media (max-width: 991.98px) {
+  .answer-cell { max-width: 220px; }
+  .marks-cell { min-width: 0; width: 170px; }
 }
 
 /* utilities */

@@ -135,8 +135,8 @@ export function EmptyState({ title = 'Nothing here yet', hint }) {
 export function DataTable({ columns, rows, empty, rowKey }) {
   if (!rows?.length) return <EmptyState title={empty || 'No records found'} />;
   return (
-    <div className="table-responsive">
-      <Table hover className="align-middle mb-0">
+    <div className="table-responsive data-table-wrap">
+      <Table hover className="align-middle mb-0 data-table">
         <thead>
           <tr>
             {columns.map((column) => (
@@ -148,7 +148,11 @@ export function DataTable({ columns, rows, empty, rowKey }) {
           {rows.map((row, index) => (
             <tr key={rowKey ? rowKey(row) : row.id ?? index}>
               {columns.map((column) => (
-                <td key={column.key || column.label}>
+                <td
+                  key={column.key || column.label}
+                  data-label={column.label || undefined}
+                  data-empty={column.label ? undefined : 'true'}
+                >
                   {column.render ? column.render(row) : row[column.key]}
                 </td>
               ))}
