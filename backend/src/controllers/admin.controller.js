@@ -9,7 +9,7 @@
 const prisma = require('../config/db');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { ApiError } = require('../utils/ApiError');
-const { classLabel } = require('../services/classroom');
+const { classLabel, normalizeClass } = require('../services/classroom');
 const { ROLES, USER_STATUS, SUBMISSION_STATUS } = require('../config/constants');
 const { hashPassword, generateTemporaryPassword } = require('../utils/password');
 const { recordAudit } = require('../middleware/audit');
@@ -46,7 +46,7 @@ const studentRow = (user) => {
     parentName: profile ? profile.guardianName : null,
     contact: profile ? profile.guardianPhone : null,
     className: profile ? classLabel(profile.requestedClass, profile.requestedSection) : null,
-    classLevel: profile ? profile.requestedClass : null,
+    classLevel: profile ? String(profile.requestedClass || '').replace(/[^\d]/g, '') || null : null,
     section: profile ? profile.requestedSection : null,
     approvalStatus: profile ? profile.approvalStatus : 'APPROVED',
     password: user.issuedPassword || null,
@@ -199,7 +199,7 @@ const listStudents = asyncHandler(async (req, res) => {
   const sort = String(req.query.sort || 'newest').toLowerCase();
 
   const where = { role: ROLES.STUDENT };
-  if (classLevel) where.studentProfile = { requestedClass: classLevel };
+  if (classLevel) where.studentProfile = { requestedClass: normalizeClass(classLevel) };
   if (['PENDING', 'APPROVED', 'REJECTED'].includes(approval)) {
     where.studentProfile = { ...(where.studentProfile || {}), approvalStatus: approval };
   }
