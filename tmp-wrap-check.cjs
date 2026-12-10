@@ -130,8 +130,23 @@ async function measure(page, selector) {
 
       await page.goto(`${BASE}/student/marks`, { waitUntil: 'networkidle' });
       await page.waitForSelector('.data-table', { timeout: 15000 });
-      const marks = await measure(page, '.data-table tbody tr:first-child td .wrap-title');
-      record(`marks table title wraps (${viewport.name})`, Boolean(marks) && marks.lines >= 2 && !marks.clipped && !marks.pageOverflow, marks);
+      const marks = await page.evaluate(() => {
+        const rows = [...document.querySelectorAll('.data-table tbody tr')];
+        const row = rows.find((r) => r.textContent.includes('multiplication and division practice'));
+        const title = row?.querySelector('.wrap-title');
+        if (!title) return null;
+        const style = getComputedStyle(title);
+        const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.35;
+        const rect = title.getBoundingClientRect();
+        return {
+          text: title.textContent.trim().slice(0, 50),
+          lines: Math.round(rect.height / lineHeight),
+          clipped: title.scrollWidth - title.clientWidth > 1,
+          rowOverflow: row.scrollWidth - row.clientWidth > 1,
+          pageOverflow: document.documentElement.scrollWidth - window.innerWidth > 1,
+        };
+      });
+      record(`marks table title wraps (${viewport.name})`, Boolean(marks) && marks.lines >= 2 && !marks.clipped && !marks.rowOverflow && !marks.pageOverflow, marks);
 
       await page.goto(`${BASE}/student/homework/${homeworkId}`, { waitUntil: 'networkidle' });
       await page.waitForSelector('.page-title', { timeout: 15000 });
