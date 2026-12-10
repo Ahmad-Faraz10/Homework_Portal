@@ -25,6 +25,21 @@ const summaryFor = (detail) => {
   return lines.join('\n');
 };
 
+/**
+ * WhatsApp needs the country code in front of the number, otherwise it cannot find the contact.
+ * Indian numbers are dialled as 91 + the 10 digits, so "98765 43210" becomes "919876543210".
+ */
+const whatsappDigits = (mobile) => {
+  const digits = String(mobile || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 11 && digits.startsWith('0')) return `91${digits.slice(1)}`;
+  if (digits.length === 12 && digits.startsWith('91')) return digits;
+  if (digits.length === 10) return `91${digits}`;
+  return digits.startsWith('91') ? digits : `91${digits}`;
+};
+
+const whatsappLabel = (digits) => (digits ? `+${digits.slice(0, 2)} ${digits.slice(2)}` : '');
+
 /** Admin sees every student, approves new accounts, reads answers and shares reports. */
 export default function AdminStudents() {
   const toast = useToast();
@@ -134,7 +149,11 @@ export default function AdminStudents() {
   const share = async (student, channel) => {
     const text = summaryFor(detail);
     if (channel === 'whatsapp') {
-      const digits = String(student.mobile || '').replace(/[^\d]/g, '');
+      const digits = whatsappDigits(student.mobile);
+      if (!digits) {
+        toast.error('This student has no mobile number saved.');
+        return;
+      }
       const url = `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
       window.open(url, '_blank', 'noopener');
       return;
@@ -146,6 +165,8 @@ export default function AdminStudents() {
       toast.error('Could not copy the report on this device');
     }
   };
+
+  const waDigits = whatsappDigits(detail?.student?.mobile);
 
   return (
     <>
@@ -315,12 +336,30 @@ export default function AdminStudents() {
               </dl>
 
               <div className="d-flex flex-wrap gap-2 mb-3">
-                <Button size="sm" variant="outline-success" onClick={() => share(detail.student, 'whatsapp')}>
+                <Button
+                  as="a"
+                  size="sm"
+                  variant="outline-success"
+                  href={waDigits ? `https://wa.me/${waDigits}?text=${encodeURIComponent(summaryFor(detail))}` : undefined}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(event) => {
+                    if (!waDigits) {
+                      event.preventDefault();
+                      toast.error('This student has no mobile number saved.');
+                    }
+                  }}
+                >
                   Share on WhatsApp
                 </Button>
                 <Button size="sm" variant="outline-secondary" onClick={() => share(detail.student, 'copy')}>
                   Copy report
                 </Button>
+              </div>
+              <div className="small text-muted mb-3">
+                {waDigits
+                  ? `WhatsApp opens for ${whatsappLabel(waDigits)}`
+                  : 'No mobile number saved, so WhatsApp cannot open for this student.'}
               </div>
 
               <h3 className="h6 fw-semibold">Homework answers and remarks</h3>
