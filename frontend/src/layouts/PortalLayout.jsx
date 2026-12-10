@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Button, Container } from 'react-bootstrap';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Button, Container, Dropdown } from 'react-bootstrap';
 import { useAuth } from '../context/AuthContext.jsx';
 import { initials } from '../components/ui.jsx';
 
@@ -25,6 +25,9 @@ const NAV = {
 
 const ROLE_LABEL = { ADMIN: 'Administrator', TEACHER: 'Teacher', STUDENT: 'Student' };
 
+/** Where the "My profile" item points for the roles that have a profile page. */
+const PROFILE_PATH = { TEACHER: '/teacher/profile', STUDENT: '/student/profile' };
+
 export default function PortalLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -36,6 +39,7 @@ export default function PortalLayout() {
   };
 
   const items = NAV[user?.role] || [];
+  const profilePath = PROFILE_PATH[user?.role];
 
   return (
     <div className="app-shell">
@@ -81,19 +85,41 @@ export default function PortalLayout() {
             <div className="fw-semibold">{ROLE_LABEL[user?.role]} workspace</div>
           </div>
           <div className="d-flex align-items-center gap-3">
-            <div className="text-end d-none d-md-block">
-              <div className="fw-semibold small">{user?.fullName}</div>
-              <div className="text-muted" style={{ fontSize: '.76rem' }}>
-                {user?.className || user?.email || ''}
-              </div>
-            </div>
-            <div
-              className="rounded-circle bg-primary text-white fw-semibold"
-              style={{ width: 38, height: 38, display: 'grid', placeItems: 'center' }}
-              title={user?.fullName}
-            >
-              {initials(user?.fullName)}
-            </div>
+            <Dropdown align="end">
+              <Dropdown.Toggle
+                as="button"
+                type="button"
+                id="profile-menu"
+                className="profile-toggle"
+                aria-label={`Account menu for ${user?.fullName || 'user'}`}
+                title="Account menu"
+              >
+                <span className="text-end d-none d-md-block">
+                  <span className="fw-semibold small d-block">{user?.fullName}</span>
+                  <span className="text-muted d-block" style={{ fontSize: '.76rem' }}>
+                    {user?.className || user?.email || ''}
+                  </span>
+                </span>
+                <span className="profile-avatar">{initials(user?.fullName)}</span>
+              </Dropdown.Toggle>
+              <Dropdown.Menu className="profile-menu shadow-sm">
+                <div className="px-3 pt-2 pb-2">
+                  <div className="fw-semibold small">{user?.fullName}</div>
+                  <div className="text-muted" style={{ fontSize: '.76rem' }}>
+                    {ROLE_LABEL[user?.role]}
+                  </div>
+                </div>
+                <Dropdown.Divider />
+                {profilePath && (
+                  <Dropdown.Item as={Link} to={profilePath}>
+                    My profile
+                  </Dropdown.Item>
+                )}
+                <Dropdown.Item as="button" type="button" className="text-danger fw-semibold" onClick={handleLogout}>
+                  Logout
+                </Dropdown.Item>
+              </Dropdown.Menu>
+            </Dropdown>
           </div>
         </header>
 
