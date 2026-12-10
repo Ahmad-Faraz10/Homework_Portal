@@ -37,6 +37,11 @@ const homeworkInclude = {
 };
 
 const studentHomework = async (profile, assignmentId) => {
+  // A newly registered student cannot open homework until an administrator
+  // approves the account.
+  if (profile.approvalStatus !== 'APPROVED') {
+    throw ApiError.forbidden('Your account is waiting for the admin to approve it. Please try again later.');
+  }
   const assignment = await prisma.assignment.findFirst({
     where: { id: Number(assignmentId), ...studentHomeworkWhere(profile) },
     include: homeworkInclude,
@@ -57,7 +62,11 @@ const teacherHomework = async (teacherProfileId, assignmentId) => {
 /** Classmates of a student, used by teachers to show who has not submitted. */
 const classmatesOf = (profile) =>
   prisma.studentProfile.findMany({
-    where: { requestedClass: profile.requestedClass, requestedSection: profile.requestedSection },
+    where: {
+      requestedClass: profile.requestedClass,
+      requestedSection: profile.requestedSection,
+      approvalStatus: 'APPROVED',
+    },
     include: { user: { select: { id: true, fullName: true, status: true } } },
     orderBy: { fullName: 'asc' },
   });

@@ -12,8 +12,9 @@ const { ApiError } = require('../utils/ApiError');
 const { hashPassword, verifyPassword } = require('../utils/password');
 const { signToken } = require('../utils/token');
 const { serializeUser } = require('../utils/serialize');
-const { ROLES, USER_STATUS } = require('../config/constants');
+const { ROLES, USER_STATUS, APPROVAL } = require('../config/constants');
 const { normalizeClass, normalizeSection, activeSession } = require('../services/classroom');
+const { normalizeClassLevel, normalizeSectionLetter } = require('../config/academics');
 
 const PROFILE_INCLUDE = { teacherProfile: true, studentProfile: true };
 
@@ -55,11 +56,16 @@ const register = asyncHandler(async (req, res) => {
 
   if (role === ROLES.STUDENT) {
     const mobile = assertMobile(req.body.mobile, 'Mobile number');
-    const contact = assertMobile(req.body.contact, 'Parent contact number');
-    const classLevel = normalizeClass(req.body.classLevel);
-    const section = normalizeSection(req.body.section);
-    if (!classLevel) throw ApiError.badRequest('Please choose your class');
-    if (!section) throw ApiError.badRequest('Please choose your section');
+    const parentName = String(req.body.parentName || req.body.guardianName || '')
+      .trim()
+      .replace(/\s+/g, ' ');
+    if (parentName.length < 2 || parentName.length > 120) {
+      throw ApiError.badRequest("Please write your parent's name");
+    }
+    const classLevel = normalizeClassLevel(req.body.classLevel);
+    const section = normalizeSectionLetter(req.body.section);
+    if (!classLevel) throw ApiError.badRequest('Please choose your class (4 to 12)');
+    if (!section) throw ApiError.badRequest('Please choose your section (A or B)');
 
     const clash = await prisma.studentProfile.findFirst({ where: { mobile }, select: { id: true } });
     if (clash) throw ApiError.conflict('This mobile number is already registered. Please sign in instead.');
@@ -70,6 +76,7 @@ const register = asyncHandler(async (req, res) => {
         fullName,
         phone: mobile,
         passwordHash,
+        issuedPassword: temporaryPassword,
         role: ROLES.STUDENT,
         status: USER_STATUS.ACTIVE,
         lastLoginAt: new Date(),
@@ -77,12 +84,14 @@ const register = asyncHandler(async (req, res) => {
           create: {
             admissionNo: `ADM-${uniqueSuffix()}`,
             mobile,
-            guardianPhone: contact,
+            guardianName: parentName,
+            guardianPhone: null,
             academicSessionId: session.id,
             requestedClass: classLevel,
             requestedSection: section,
-            approvalStatus: 'APPROVED',
-            approvedAt: new Date(),
+            // The administrator approves every new account before homework
+            // becomes visible to the student.
+            approvalStatus: APPROVAL.PENDING,
           },
         },
       },
@@ -91,12 +100,13 @@ const register = asyncHandler(async (req, res) => {
 
     return res.status(201).json({
       success: true,
-      message: `Welcome ${fullName.split(' ')[0]}! Your class is ${classLevel} - ${section}.`,
+      message: `Thanks ${fullName.split(' ')[0]}! Your account is waiting for the admin to approve it. You will see your homework after approval.`,
       data: {
         token: signToken(user),
         user: serializeUser(user),
         loginId: mobile,
         temporaryPassword,
+        approvalStatus: APPROVAL.PENDING,
       },
     });
   }
