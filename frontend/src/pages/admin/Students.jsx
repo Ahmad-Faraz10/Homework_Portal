@@ -5,6 +5,7 @@ import useFetch from '../../hooks/useFetch.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import FileActions from '../../components/FileActions.jsx';
 import { DataTable, ErrorAlert, Loader, PageHeader, StatCard, StatusPill, formatDate, formatDateTime } from '../../components/ui.jsx';
+import { CheckCircle2, Clock3, GraduationCap } from 'lucide-react';
 import { CLASS_LEVELS } from '../../config/academics.js';
 
 /** Text the admin can send to the parent's mobile number. */
@@ -177,13 +178,15 @@ export default function AdminStudents() {
       <ErrorAlert message={error} onRetry={refreshAll} />
 
       <Row className="g-3 mb-3">
-        <Col sm={4}><StatCard label="All students" value={all.length} icon="🎒" /></Col>
-        <Col sm={4}><StatCard label="Waiting for approval" value={waiting.length} icon="⏳" /></Col>
+        <Col sm={4}><StatCard label="All students" value={all.length} icon={<GraduationCap size={19} strokeWidth={1.9} />} tone="brand" hint="Registered accounts" /></Col>
+        <Col sm={4}><StatCard label="Waiting for approval" value={waiting.length} icon={<Clock3 size={19} strokeWidth={1.9} />} tone="warn" hint="Cannot see homework yet" /></Col>
         <Col sm={4}>
           <StatCard
             label="Approved"
             value={all.filter((student) => student.approvalStatus === 'APPROVED').length}
-            icon="✅"
+            icon={<CheckCircle2 size={19} strokeWidth={1.9} />}
+            tone="ok"
+            hint="Can open homework"
           />
         </Col>
       </Row>
