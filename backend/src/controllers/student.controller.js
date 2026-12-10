@@ -81,6 +81,9 @@ const overview = asyncHandler(async (req, res) => {
       user: serializeUser(user),
       className: classLabel(profile.requestedClass, profile.requestedSection),
       approvalStatus: profile.approvalStatus,
+      stats: {
+        total: items.length,
+        done,
         todo: todo.length,
         graded: marks.graded,
         obtained: marks.obtained,
