@@ -123,8 +123,8 @@ async function newContext(browser, token, user, viewport) {
     }
   }
 
-  const teacher = await api('/auth/login', { method: 'POST', body: { email: 'priya.sharma@school.edu', password: 'Demo@12345' } });
-  const admin = await api('/auth/login', { method: 'POST', body: { email: 'ahmad@school.edu', password: 'Ahmad@123' } });
+  const teacher = await api('/auth/login', { method: 'POST', body: { identifier: 'priya.sharma@school.edu', password: 'Demo@12345' } });
+  const admin = await api('/auth/login', { method: 'POST', body: { identifier: 'ahmad@school.edu', password: 'Ahmad@123' } });
 
   const listings = await api('/teachers/homework', { token: teacher.token });
   const firstClass = (listings.classes || [])[0] || {};
