@@ -12,6 +12,7 @@ import {
   PanelLeftOpen,
   PlusCircle,
   School,
+  Send,
   UserRound,
   Users,
 } from 'lucide-react';
@@ -28,6 +29,7 @@ const NAV = {
   TEACHER: [
     { to: '/teacher', label: 'My homework', end: true, icon: BookOpen },
     { to: '/teacher/new', label: 'Give homework', icon: PlusCircle },
+    { to: '/teacher/sent', label: 'Sent homework', icon: Send },
     { to: '/teacher/profile', label: 'My profile', icon: UserRound },
   ],
   STUDENT: [

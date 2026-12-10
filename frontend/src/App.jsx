@@ -16,6 +16,7 @@ import AdminStudents from './pages/admin/Students.jsx';
 
 import TeacherDashboard from './pages/teacher/Dashboard.jsx';
 import TeacherNewHomework from './pages/teacher/NewHomework.jsx';
+import TeacherSentHomework from './pages/teacher/SentHomework.jsx';
 import TeacherHomework from './pages/teacher/Homework.jsx';
 import TeacherProfile from './pages/teacher/Profile.jsx';
 
@@ -58,6 +59,7 @@ export default function App() {
       >
         <Route index element={<TeacherDashboard />} />
         <Route path="new" element={<TeacherNewHomework />} />
+        <Route path="sent" element={<TeacherSentHomework />} />
         <Route path="homework/:id" element={<TeacherHomework />} />
         <Route path="profile" element={<TeacherProfile />} />
       </Route>
