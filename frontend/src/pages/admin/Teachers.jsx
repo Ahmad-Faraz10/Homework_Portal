@@ -88,6 +88,24 @@ export default function AdminTeachers() {
     }
   };
 
+  const deletePermanently = async (teacher) => {
+    const ok = window.confirm(
+      `Delete ${teacher.name} permanently? Their homework and the answers to it will be removed too. This cannot be undone.`,
+    );
+    if (!ok) return;
+    setBusyId(teacher.id);
+    try {
+      const response = await apiDelete(`/admin/teachers/${teacher.id}/permanent`);
+      toast.success(response.message || 'Teacher deleted');
+      setSelected(null);
+      reload();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <>
       <PageHeader
@@ -135,6 +153,9 @@ export default function AdminTeachers() {
                       >
                         {row.status === 'ACTIVE' ? 'Remove' : 'Restore'}
                       </Button>
+                      <Button size="sm" variant="danger" disabled={busyId === row.id} onClick={() => deletePermanently(row)}>
+                        Delete
+                      </Button>
                     </div>
                   ),
                 },
@@ -177,6 +198,11 @@ export default function AdminTeachers() {
           )}
         </Modal.Body>
         <Modal.Footer>
+          {selected && (
+            <Button variant="danger" disabled={busyId === selected.id} onClick={() => deletePermanently(selected)}>
+              Delete permanently
+            </Button>
+          )}
           {selected && (
             <Button
               variant={selected.status === 'ACTIVE' ? 'danger' : 'success'}
