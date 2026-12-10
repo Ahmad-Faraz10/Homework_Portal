@@ -232,6 +232,11 @@ export default function TeacherHomework() {
                       const draft = draftFor(row);
                       return (
                         <div className="marks-cell">
+                          {row.status === 'RESUBMITTED' && typeof row.marks === 'number' && (
+                            <div className="small text-muted mb-1">
+                              Sent again — last marks {row.marks} / {homework.maxMarks} are kept
+                            </div>
+                          )}
                           <div className="d-flex align-items-center gap-1 mb-1">
                             <Form.Control
                               type="number"

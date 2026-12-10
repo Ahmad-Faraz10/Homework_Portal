@@ -382,6 +382,33 @@ async function main() {
       assert.equal(results.body.data.summary.percentage, 90, 'percentage uses checked homework only');
     }),
 
+    step('student sends homework again and the marks already given are kept', async () => {
+      const form = new FormData();
+      form.append('answer', 'A plant needs water, air, soil and sunlight to grow well.');
+      const res = await request('POST', `/api/students/homework/${ctx.homeworkId}/submit`, {
+        token: ctx.student.token,
+        form,
+      });
+      assert.equal(res.status, 201, JSON.stringify(res.body).slice(0, 300));
+
+      const detail = await request('GET', `/api/teachers/homework/${ctx.homeworkId}`, { token: ctx.teacher.token });
+      const row = detail.body.data.students.find((item) => item.name === 'Riya Patel');
+      assert.equal(row.status, 'RESUBMITTED', 'teacher sees the answer came back for another look');
+      assert.equal(row.marks, 18, 'marks given before the resubmission are not deleted');
+      assert.match(row.answerText, /grow well/, 'teacher sees the newest answer');
+
+      const mine = await request('GET', `/api/students/homework/${ctx.homeworkId}`, { token: ctx.student.token });
+      assert.equal(mine.body.data.homework.status, 'RESUBMITTED');
+      assert.equal(mine.body.data.homework.marks, 18, 'student still sees the marks the teacher gave');
+
+      const results = await request('GET', '/api/students/results', { token: ctx.student.token });
+      const resultRow = results.body.data.results.find((item) => item.id === ctx.homeworkId);
+      assert.equal(resultRow.marks, 18, 'results page keeps the previous marks');
+
+      const profile = await request('GET', '/api/students/profile', { token: ctx.student.token });
+      assert.equal(profile.status, 200);
+    }),
+
     step('another student cannot download this submission file', async () => {
       const detail = await request('GET', `/api/students/homework/${ctx.homeworkId}`, { token: ctx.student.token });
       const file = detail.body.data.homework.myFiles[0];
