@@ -35,8 +35,8 @@ function presentSubmission(submission, role) {
           ? attempt.evaluation
           : null,
     })),
-    obtainedMarks: submission.status === 'EVALUATED' ? submission.obtainedMarks : null,
-    feedback: submission.status === 'EVALUATED' ? submission.feedback : null,
+    obtainedMarks: submission.obtainedMarks ?? null,
+    feedback: submission.feedback ?? null,
   };
 }
 
@@ -75,7 +75,13 @@ const submit = asyncHandler(async (req, res) => {
   }
 
   const attemptNo = (existing?.attemptCount || 0) + 1;
-  const status = isLate ? 'LATE' : 'SUBMITTED';
+  // Marks the teacher already gave are never wiped: sending the answer again
+  // only asks for a fresh look, and the student keeps the old marks until the
+  // teacher changes them.
+  const alreadyGraded =
+    Boolean(existing) &&
+    (existing.obtainedMarks !== null && existing.obtainedMarks !== undefined || Boolean(existing.evaluatedAt));
+  const status = alreadyGraded ? 'RESUBMITTED' : isLate ? 'LATE' : 'SUBMITTED';
 
   const { submission } = await prisma.$transaction(async (tx) => {
     const record = existing
@@ -86,9 +92,6 @@ const submit = asyncHandler(async (req, res) => {
             submittedAt: now,
             isLate,
             attemptCount: attemptNo,
-            obtainedMarks: null,
-            feedback: null,
-            evaluatedAt: null,
           },
         })
       : await tx.submission.create({
