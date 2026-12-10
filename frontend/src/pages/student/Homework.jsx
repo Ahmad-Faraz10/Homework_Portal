@@ -89,6 +89,15 @@ export default function StudentHomework() {
             </Alert>
           )}
 
+          {homework.status === 'RESUBMITTED' && (
+            <Alert variant="info" className="py-2 small">
+              Your teacher will look at this answer again.
+              {typeof homework.marks === 'number'
+                ? ` Your marks (${homework.marks} / ${homework.maxMarks}) stay the same until they are changed.`
+                : ''}
+            </Alert>
+          )}
+
           {alreadySent && (
             <Card className="border-0 shadow-sm mb-3">
               <Card.Body>
