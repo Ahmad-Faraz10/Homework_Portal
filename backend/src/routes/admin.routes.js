@@ -13,8 +13,12 @@ router.get('/teachers', controller.listTeachers);
 router.post('/teachers', controller.createTeacher);
 router.get('/teachers/:id', controller.getTeacher);
 router.get('/students', controller.listStudents);
+router.get('/students/pending', controller.listPendingStudents);
+router.patch('/students/:id/approval', controller.setStudentApproval);
+router.delete('/students/:id/permanent', controller.deleteStudentPermanently);
 router.get('/students/:id', controller.getStudent);
 router.delete('/users/:id', controller.removeUser);
 router.patch('/users/:id/restore', controller.restoreUser);
+router.get('/storage', controller.storageInfo);
 
 module.exports = router;

@@ -280,6 +280,118 @@ const getStudent = asyncHandler(async (req, res) => {
   });
 });
 
+/** New registrations wait here until the admin approves or removes them. */
+const listPendingStudents = asyncHandler(async (req, res) => {
+  const users = await prisma.user.findMany({
+    where: { role: ROLES.STUDENT, studentProfile: { approvalStatus: 'PENDING' } },
+    include: { studentProfile: { include: { _count: { select: { submissions: true } } } } },
+    orderBy: { createdAt: 'asc' },
+  });
+  res.json({ success: true, data: { students: users.map(studentRow) } });
+});
+
+const setStudentApproval = asyncHandler(async (req, res) => {
+  const decision = String(req.body.approvalStatus || '').toUpperCase();
+  if (!['APPROVED', 'REJECTED'].includes(decision)) {
+    throw ApiError.badRequest('Choose approved or rejected');
+  }
+
+  const user = await prisma.user.findFirst({
+    where: { id: Number(req.params.id), role: ROLES.STUDENT },
+    include: { studentProfile: true },
+  });
+  if (!user || !user.studentProfile) throw ApiError.notFound('Student not found');
+
+  await prisma.studentProfile.update({
+    where: { id: user.studentProfile.id },
+    data: { approvalStatus: decision, approvedById: req.user.id, approvedAt: new Date() },
+  });
+
+  await prisma.notification.create({
+    data: {
+      userId: user.id,
+      title: decision === 'APPROVED' ? 'Your account is approved' : 'Your account was not approved',
+      message:
+        decision === 'APPROVED'
+          ? 'Welcome! You can now open and send homework for your class.'
+          : 'Please ask the school office about your registration.',
+      type: 'ACCOUNT_APPROVED',
+      link: decision === 'APPROVED' ? '/student' : null,
+    },
+  });
+
+  recordAudit(req, {
+    action: decision === 'APPROVED' ? 'STUDENT_APPROVED' : 'STUDENT_REJECTED',
+    entity: 'User',
+    entityId: user.id,
+  });
+
+  res.json({
+    success: true,
+    message:
+      decision === 'APPROVED'
+        ? `${user.fullName} is approved and can see homework now.`
+        : `${user.fullName} is not approved and cannot see homework.`,
+    data: { id: user.id, approvalStatus: decision },
+  });
+});
+
+/** Permanently deleting a student erases the account and its homework answers. */
+const deleteStudentPermanently = asyncHandler(async (req, res) => {
+  const user = await prisma.user.findFirst({
+    where: { id: Number(req.params.id), role: ROLES.STUDENT },
+    include: { studentProfile: { select: { id: true } } },
+  });
+  if (!user) throw ApiError.notFound('Student not found');
+  if (user.role === ROLES.ADMIN) throw ApiError.forbidden('The administrator account cannot be removed');
+
+  const profileId = user.studentProfile ? user.studentProfile.id : null;
+
+  await prisma.$transaction(async (tx) => {
+    if (profileId) {
+      const submissions = await tx.submission.findMany({ where: { studentId: profileId }, select: { id: true } });
+      const submissionIds = submissions.map((item) => item.id);
+      if (submissionIds.length) {
+        const attempts = await tx.submissionAttempt.findMany({
+          where: { submissionId: { in: submissionIds } },
+          select: { id: true },
+        });
+        const attemptIds = attempts.map((item) => item.id);
+        if (attemptIds.length) {
+          await tx.evaluation.deleteMany({ where: { attemptId: { in: attemptIds } } });
+          await tx.submissionFile.deleteMany({ where: { attemptId: { in: attemptIds } } });
+        }
+        await tx.submissionAttempt.deleteMany({ where: { submissionId: { in: submissionIds } } });
+        await tx.submission.deleteMany({ where: { id: { in: submissionIds } } });
+      }
+      await tx.studentEnrollment.deleteMany({ where: { studentId: profileId } });
+      await tx.studentProfile.delete({ where: { id: profileId } });
+    }
+    await tx.user.delete({ where: { id: user.id } });
+  });
+
+  recordAudit(req, { action: 'STUDENT_DELETED', entity: 'User', entityId: user.id, meta: { name: user.fullName } });
+
+  res.json({
+    success: true,
+    message: `${user.fullName} and their homework answers were deleted permanently.`,
+    data: { id: user.id },
+  });
+});
+
+/** Reports whether student data survives the next deploy. */
+const storageInfo = asyncHandler(async (req, res) => {
+  const env = require('../config/env');
+  res.json({
+    success: true,
+    data: {
+      persistent: Boolean(env.dataDir),
+      dataDir: env.dataDir || null,
+      database: env.isSqlite ? 'file' : 'mysql',
+    },
+  });
+});
+
 /** Removing an account keeps the homework history but stops all sign-in. */
 const removeUser = asyncHandler(async (req, res) => {
   const user = await prisma.user.findUnique({ where: { id: Number(req.params.id) } });
@@ -310,4 +422,8 @@ module.exports = {
   getStudent,
   removeUser,
   restoreUser,
+  listPendingStudents,
+  setStudentApproval,
+  deleteStudentPermanently,
+  storageInfo,
 };
