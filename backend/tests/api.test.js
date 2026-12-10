@@ -188,6 +188,35 @@ async function main() {
       assert.ok([401, 403].includes(forbidden.status), 'only the admin can add teachers');
     }),
 
+    step('admin can permanently delete a teacher account', async () => {
+      const created = await request('POST', '/api/admin/teachers', {
+        token: ctx.admin.token,
+        body: { fullName: 'Temp Teacher', email: 'temp.teacher@school.edu' },
+      });
+      assert.equal(created.status, 201, JSON.stringify(created.body).slice(0, 300));
+
+      const before = await request('GET', '/api/admin/teachers', { token: ctx.admin.token });
+      const row = before.body.data.teachers.find((item) => item.email === 'temp.teacher@school.edu');
+      assert.ok(row, 'temp teacher listed before delete');
+
+      const forbidden = await request('DELETE', `/api/admin/teachers/${row.id}/permanent`, { token: ctx.teacher.token });
+      assert.ok([401, 403].includes(forbidden.status), 'only the admin can delete a teacher');
+
+      const removed = await request('DELETE', `/api/admin/teachers/${row.id}/permanent`, { token: ctx.admin.token });
+      assert.equal(removed.status, 200, JSON.stringify(removed.body).slice(0, 300));
+
+      const after = await request('GET', '/api/admin/teachers', { token: ctx.admin.token });
+      assert.ok(
+        !after.body.data.teachers.some((item) => item.email === 'temp.teacher@school.edu'),
+        'deleted teacher is gone from the admin list',
+      );
+
+      const signIn = await request('POST', '/api/auth/login', {
+        body: { identifier: 'temp.teacher@school.edu', password: 'Teach@1234' },
+      });
+      assert.ok([400, 401, 403].includes(signIn.status), 'deleted teacher cannot sign in');
+    }),
+
     step('teacher gives homework to a class with no admin setup step', async () => {
       const form = new FormData();
       form.append('classLevel', '7');
