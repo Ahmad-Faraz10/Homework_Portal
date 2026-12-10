@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Alert, Button, Card, Form, Spinner } from 'react-bootstrap';
 import { apiGet, apiPost } from '../../services/api.js';
-import FileActions from '../../components/FileActions.jsx';
+import FileActions, { InlineFiles } from '../../components/FileActions.jsx';
 import useFetch from '../../hooks/useFetch.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import { ErrorAlert, Loader, PageHeader, StatusPill, formatDateTime } from '../../components/ui.jsx';
@@ -19,6 +19,9 @@ export default function StudentHomework() {
 
   const homework = data?.homework;
   const alreadySent = Boolean(homework?.submissionId);
+  const history = homework?.history || [];
+  const deadlinePassed = homework?.dueDate ? new Date(homework.dueDate) < new Date() : false;
+  const canSend = homework ? homework.canSubmit !== false && (!deadlinePassed || homework.allowLate) : false;
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -68,7 +71,7 @@ export default function StudentHomework() {
               {homework.attachments?.length > 0 && (
                 <div className="mt-3">
                   <div className="small text-muted mb-1">Question paper</div>
-                  <FileActions files={homework.attachments} />
+                  <InlineFiles files={homework.attachments} title="Question paper" />
                 </div>
               )}
             </Card.Body>
@@ -90,16 +93,49 @@ export default function StudentHomework() {
                 </div>
                 {homework.myAnswer && <p className="mb-2" style={{ whiteSpace: 'pre-wrap' }}>{homework.myAnswer}</p>}
                 {homework.myFiles?.length > 0 && (
-                  <FileActions files={homework.myFiles} title="My uploaded work" />
+                  <InlineFiles files={homework.myFiles} title="My uploaded work" />
                 )}
               </Card.Body>
             </Card>
           )}
 
-          {homework.canSubmit !== false && (
+          {history.length > 1 && (
+            <Card className="border-0 shadow-sm mb-3">
+              <Card.Body>
+                <h2 className="h6 fw-semibold mb-1">Everything I sent before</h2>
+                <p className="text-muted small">Sending again never removes an older answer or the teacher&apos;s remark.</p>
+                <div className="d-grid gap-2">
+                  {history.map((item) => (
+                    <div key={item.attemptNo} className="border rounded-3 p-2">
+                      <div className="d-flex justify-content-between flex-wrap gap-1">
+                        <span className="fw-semibold small">
+                          Try {item.attemptNo} · {formatDateTime(item.submittedAt)}{item.isLate ? ' (late)' : ''}
+                        </span>
+                        <span className="small">
+                          {typeof item.marks === 'number' ? `${item.marks} / ${homework.maxMarks}` : 'Not checked yet'}
+                        </span>
+                      </div>
+                      {item.answerText && (
+                        <div className="small mt-1" style={{ whiteSpace: 'pre-wrap' }}>{item.answerText}</div>
+                      )}
+                      {item.files?.length > 0 && <div className="mt-1"><InlineFiles files={item.files} /></div>}
+                      {item.comment && <div className="small text-muted mt-1">Teacher: {item.comment}</div>}
+                    </div>
+                  ))}
+                </div>
+              </Card.Body>
+            </Card>
+          )}
+
+          {canSend ? (
             <Card className="border-0 shadow-sm">
               <Card.Body>
-                <h2 className="h6 fw-semibold mb-3">{alreadySent ? 'Send a new answer' : 'My answer'}</h2>
+                <h2 className="h6 fw-semibold mb-1">{alreadySent ? 'Send again with more details' : 'My answer'}</h2>
+                {alreadySent && (
+                  <p className="text-muted small">
+                    Your earlier answer and marks stay saved. Your teacher is told to check it again and can change the marks.
+                  </p>
+                )}
                 {formError && <Alert variant="danger" className="py-2 small">{formError}</Alert>}
                 <Form onSubmit={handleSubmit}>
                   <Form.Group className="mb-3" controlId="answer-text">
@@ -133,6 +169,12 @@ export default function StudentHomework() {
                 </Form>
               </Card.Body>
             </Card>
+          ) : (
+            <Alert variant={deadlinePassed ? 'warning' : 'secondary'}>
+              {deadlinePassed
+                ? 'The last date for this homework is over, so it can no longer be sent.'
+                : 'You already sent this homework. Ask your teacher if you need to send it again.'}
+            </Alert>
           )}
         </>
       )}

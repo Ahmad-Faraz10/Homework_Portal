@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { Button, Card, Col, Form, Row } from 'react-bootstrap';
-import { apiGet, apiPatch, apiPost } from '../../services/api.js';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Button, Card, Col, Form, Modal, Row } from 'react-bootstrap';
+import { apiDelete, apiGet, apiPatch, apiPost } from '../../services/api.js';
 import FileActions from '../../components/FileActions.jsx';
 import useFetch from '../../hooks/useFetch.js';
 import { useToast } from '../../context/ToastContext.jsx';
@@ -18,11 +18,72 @@ import {
 
 export default function TeacherHomework() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const toast = useToast();
   const { data, loading, error, reload } = useFetch(() => apiGet(`/teachers/homework/${id}`), [id]);
 
   const [drafts, setDrafts] = useState({});
   const [busyId, setBusyId] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const [editForm, setEditForm] = useState(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const toLocalInput = (value) => {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    const pad = (part) => String(part).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  };
+
+  const openEdit = () => {
+    setEditForm({
+      title: homework.title || '',
+      instructions: homework.instructions || '',
+      maxMarks: String(homework.maxMarks ?? ''),
+      dueDate: toLocalInput(homework.dueDate),
+      allowLate: Boolean(homework.allowLate),
+      allowResubmission: Boolean(homework.allowResubmission),
+    });
+    setEditing(true);
+  };
+
+  const saveEdit = async (event) => {
+    event.preventDefault();
+    setSavingEdit(true);
+    try {
+      const response = await apiPatch(`/teachers/homework/${id}`, {
+        title: editForm.title,
+        instructions: editForm.instructions,
+        maxMarks: Number(editForm.maxMarks),
+        dueDate: editForm.dueDate ? new Date(editForm.dueDate).toISOString() : undefined,
+        allowLate: editForm.allowLate,
+        allowResubmission: editForm.allowResubmission,
+      });
+      toast.success(response.message || 'Homework updated');
+      setEditing(false);
+      reload();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const removeHomework = async () => {
+    if (!window.confirm('Remove this homework? Students will no longer see it.')) return;
+    setDeleting(true);
+    try {
+      const response = await apiDelete(`/teachers/homework/${id}`);
+      toast.success(response.message || 'Homework removed');
+      navigate('/teacher');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const homework = data?.homework;
   const stats = data?.stats || {};
@@ -71,6 +132,14 @@ export default function TeacherHomework() {
         actions={
           <>
             <Link to="/teacher" className="btn btn-outline-secondary btn-sm">Back</Link>
+            {homework && (
+              <Button size="sm" variant="outline-secondary" onClick={openEdit}>Edit</Button>
+            )}
+            {homework && (
+              <Button size="sm" variant="outline-danger" onClick={removeHomework} disabled={deleting}>
+                {deleting ? 'Removing…' : 'Remove'}
+              </Button>
+            )}
             {homework && (
               <Button size="sm" variant={homework.status === 'CLOSED' ? 'outline-success' : 'outline-danger'} onClick={toggleStatus}>
                 {homework.status === 'CLOSED' ? 'Open again' : 'Close homework'}
@@ -200,6 +269,78 @@ export default function TeacherHomework() {
           </Card>
         </>
       )}
+
+      <Modal show={editing} onHide={() => setEditing(false)} centered size="lg">
+        <Form onSubmit={saveEdit}>
+          <Modal.Header closeButton>
+            <Modal.Title className="h6 mb-0">Edit homework</Modal.Title>
+          </Modal.Header>
+          <Modal.Body>
+            {editForm && (
+              <>
+                <Form.Group className="mb-3" controlId="edit-title">
+                  <Form.Label>Title</Form.Label>
+                  <Form.Control
+                    value={editForm.title}
+                    onChange={(event) => setEditForm({ ...editForm, title: event.target.value })}
+                  />
+                </Form.Group>
+                <Form.Group className="mb-3" controlId="edit-instructions">
+                  <Form.Label>What students have to do</Form.Label>
+                  <Form.Control
+                    as="textarea"
+                    rows={5}
+                    value={editForm.instructions}
+                    onChange={(event) => setEditForm({ ...editForm, instructions: event.target.value })}
+                  />
+                </Form.Group>
+                <Row className="g-3 mb-3">
+                  <Col sm={6}>
+                    <Form.Group controlId="edit-marks">
+                      <Form.Label>Total marks</Form.Label>
+                      <Form.Control
+                        type="number"
+                        min={1}
+                        value={editForm.maxMarks}
+                        onChange={(event) => setEditForm({ ...editForm, maxMarks: event.target.value })}
+                      />
+                    </Form.Group>
+                  </Col>
+                  <Col sm={6}>
+                    <Form.Group controlId="edit-due">
+                      <Form.Label>Last date and time</Form.Label>
+                      <Form.Control
+                        type="datetime-local"
+                        value={editForm.dueDate}
+                        onChange={(event) => setEditForm({ ...editForm, dueDate: event.target.value })}
+                      />
+                    </Form.Group>
+                  </Col>
+                </Row>
+                <Form.Check
+                  className="mb-2"
+                  id="edit-late"
+                  label="Allow students to send after the last date"
+                  checked={editForm.allowLate}
+                  onChange={(event) => setEditForm({ ...editForm, allowLate: event.target.checked })}
+                />
+                <Form.Check
+                  id="edit-resubmit"
+                  label="Allow students to send their homework again"
+                  checked={editForm.allowResubmission}
+                  onChange={(event) => setEditForm({ ...editForm, allowResubmission: event.target.checked })}
+                />
+              </>
+            )}
+          </Modal.Body>
+          <Modal.Footer>
+            <Button variant="secondary" size="sm" onClick={() => setEditing(false)}>Cancel</Button>
+            <Button type="submit" size="sm" disabled={savingEdit}>
+              {savingEdit ? 'Saving…' : 'Save changes'}
+            </Button>
+          </Modal.Footer>
+        </Form>
+      </Modal>
     </>
   );
 }
