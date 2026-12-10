@@ -93,8 +93,8 @@ export default function PortalLayout() {
             <School size={20} strokeWidth={2} />
           </span>
           <span className="brand-text">
-            <span className="brand-title">Blue Bells</span>
-            <small>School portal</small>
+            <span className="brand-title">School Portal</span>
+            <small>Homework &amp; marks</small>
           </span>
         </div>
 
@@ -161,7 +161,7 @@ export default function PortalLayout() {
             <div className="min-w-0">
               <div className="topbar-title text-truncate">{pageTitle}</div>
               <div className="topbar-sub d-none d-sm-block text-truncate">
-                {ROLE_HINT[user?.role] || 'Blue Bells School'}
+                {ROLE_HINT[user?.role] || 'School portal'}
               </div>
             </div>
           </div>
@@ -220,7 +220,7 @@ export default function PortalLayout() {
         </main>
 
         <footer className="text-center small py-3" style={{ color: 'var(--muted)' }}>
-          Blue Bells School Portal · {user?.fullName}
+          School Portal · {user?.fullName}
         </footer>
       </div>
     </div>

@@ -18,9 +18,9 @@ export default function PublicLayout() {
               <School size={18} strokeWidth={2} />
             </span>
             <span style={{ letterSpacing: '-0.02em' }}>
-              Blue Bells
+              School Portal
               <span className="d-block muted fw-normal" style={{ fontSize: '.68rem', letterSpacing: '.09em', textTransform: 'uppercase' }}>
-                School portal
+                Homework &amp; marks
               </span>
             </span>
           </Navbar.Brand>
@@ -54,7 +54,7 @@ export default function PublicLayout() {
 
       <footer className="public-footer mt-auto">
         <Container className="d-flex flex-wrap justify-content-between align-items-center gap-2">
-          <div className="muted small">© {new Date().getFullYear()} Blue Bells School Portal · Homework made simple</div>
+          <div className="muted small">© {new Date().getFullYear()} School Portal · Homework made simple</div>
           <div className="d-flex gap-3">
             <Link to="/about">About</Link>
             <Link to="/contact">Contact</Link>
