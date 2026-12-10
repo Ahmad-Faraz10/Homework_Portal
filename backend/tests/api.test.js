@@ -90,6 +90,15 @@ async function main() {
     return { user, token: session.token, loginId, temporaryPassword };
   };
 
+  /** New accounts wait in the admin queue until an administrator approves them. */
+  const approveStudent = async (studentUserId) => {
+    const res = await request('PATCH', `/api/admin/students/${studentUserId}/approval`, {
+      token: ctx.admin.token,
+      body: { approvalStatus: 'APPROVED' },
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 300));
+  };
+
   const ctx = {};
 
   const tests = [
@@ -200,22 +209,34 @@ async function main() {
       ctx.homeworkId = homework.id;
     }),
 
-    step('a student who registers in that class sees the homework at once', async () => {
+    step('a new student waits for admin approval before seeing homework', async () => {
       ctx.student = await registerStudent({
         fullName: 'Riya Patel',
         mobile: '9111100001',
         classLevel: '7',
         section: 'B',
-        contact: '9111100002',
+        parentName: 'Mahesh Patel',
       });
       assert.equal(ctx.student.user.role, 'STUDENT');
-      assert.equal(ctx.student.user.status, 'ACTIVE', 'the account is usable immediately');
+      assert.equal(ctx.student.user.status, 'ACTIVE', 'the account can sign in right away');
+
+      const blocked = await request('GET', '/api/students/homework', { token: ctx.student.token });
+      assert.equal(blocked.status, 403, 'homework stays hidden until the admin approves');
+
+      const queue = await request('GET', '/api/admin/students/pending', { token: ctx.admin.token });
+      assert.equal(queue.status, 200);
+      assert.ok(
+        queue.body.data.students.some((row) => row.name === 'Riya Patel'),
+        'the admin sees the new registration in the approval queue',
+      );
+
+      await approveStudent(ctx.student.user.id);
 
       const res = await request('GET', '/api/students/homework', { token: ctx.student.token });
       assert.equal(res.status, 200);
       assert.equal(res.body.data.className, 'Class 7 - B');
       const found = res.body.data.homeworks.find((item) => item.id === ctx.homeworkId);
-      assert.ok(found, 'newly registered student already has the homework');
+      assert.ok(found, 'approved student receives the class homework');
       assert.equal(found.status, 'TODO');
       assert.equal(found.attachments.length, 1, 'student can download the question paper');
     }),
@@ -225,9 +246,10 @@ async function main() {
         fullName: 'Kabir Singh',
         mobile: '9222200001',
         classLevel: '9',
-        section: 'C',
-        contact: '9222200002',
+        section: 'A',
+        parentName: 'Jaspreet Singh',
       });
+      await approveStudent(ctx.outsider.user.id);
       const res = await request('GET', '/api/students/homework', { token: ctx.outsider.token });
       assert.equal(res.status, 200);
       assert.ok(!res.body.data.homeworks.some((item) => item.id === ctx.homeworkId), 'no cross-class homework');
@@ -342,19 +364,24 @@ async function main() {
 
     step('registration rejects duplicate mobiles and invalid input', async () => {
       const duplicate = await request('POST', '/api/auth/register', {
-        body: { fullName: 'Copy Cat', mobile: '9111100001', classLevel: '7', section: 'B', contact: '9111100002' },
+        body: { fullName: 'Copy Cat', mobile: '9111100001', classLevel: '7', section: 'B', parentName: 'Copy Parent' },
       });
       assert.equal(duplicate.status, 409);
 
       const badMobile = await request('POST', '/api/auth/register', {
-        body: { fullName: 'Bad Mobile', mobile: 'abc', classLevel: '7', section: 'B', contact: '9111100002' },
+        body: { fullName: 'Bad Mobile', mobile: 'abc', classLevel: '7', section: 'B', parentName: 'Bad Parent' },
       });
       assert.ok([400, 422].includes(badMobile.status), `invalid mobile -> ${badMobile.status}`);
 
       const noClass = await request('POST', '/api/auth/register', {
-        body: { fullName: 'No Class', mobile: '9333300001', section: 'B', contact: '9333300002' },
+        body: { fullName: 'No Class', mobile: '9333300001', section: 'B', parentName: 'No Class Parent' },
       });
       assert.ok([400, 422].includes(noClass.status), `missing class -> ${noClass.status}`);
+
+      const badSection = await request('POST', '/api/auth/register', {
+        body: { fullName: 'Bad Section', mobile: '9333300002', classLevel: '7', section: 'C', parentName: 'Section Parent' },
+      });
+      assert.ok([400, 422].includes(badSection.status), `section outside A/B -> ${badSection.status}`);
     }),
 
     step('admin removes an account and that student can no longer sign in', async () => {
