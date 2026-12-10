@@ -31,6 +31,8 @@ const teacherRow = (user) => ({
   name: user.fullName,
   email: user.email || null,
   employeeId: user.teacherProfile ? user.teacherProfile.employeeId : null,
+  department: user.teacherProfile ? user.teacherProfile.department || null : null,
+  qualification: user.teacherProfile ? user.teacherProfile.qualification || null : null,
   status: user.status,
   homeworkCount: user.teacherProfile && user.teacherProfile._count ? user.teacherProfile._count.assignments : 0,
   joinedAt: user.createdAt,

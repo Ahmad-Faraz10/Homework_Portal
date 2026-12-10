@@ -54,7 +54,7 @@ export default function AdminTeachers() {
   const teachers = (data?.teachers || []).filter((teacher) => {
     const term = search.trim().toLowerCase();
     if (!term) return true;
-    return [teacher.name, teacher.email, teacher.employeeId].filter(Boolean).join(' ').toLowerCase().includes(term);
+    return [teacher.name, teacher.email, teacher.employeeId, teacher.department].filter(Boolean).join(' ').toLowerCase().includes(term);
   });
 
   const openProfile = async (teacher) => {
@@ -137,6 +137,7 @@ export default function AdminTeachers() {
                 { label: 'Name', render: (row) => <span className="fw-semibold">{row.name}</span> },
                 { label: 'Email', render: (row) => row.email || '—' },
                 { label: 'Employee ID', render: (row) => row.employeeId || '—' },
+                { label: 'Department', render: (row) => row.department || '—' },
                 { label: 'Homework', render: (row) => row.homeworkCount ?? 0 },
                 { label: 'Status', render: (row) => <StatusPill status={row.status} /> },
                 { label: 'Joined', render: (row) => formatDate(row.joinedAt) },
@@ -178,6 +179,7 @@ export default function AdminTeachers() {
                 <dt className="col-5 col-sm-4">Employee ID</dt><dd className="col-7 col-sm-8">{detail.teacher.employeeId || '—'}</dd>
                 <dt className="col-5 col-sm-4">Email</dt><dd className="col-7 col-sm-8">{detail.teacher.email || '—'}</dd>
                 <dt className="col-5 col-sm-4">Department</dt><dd className="col-7 col-sm-8">{detail.teacher.department || '—'}</dd>
+                <dt className="col-5 col-sm-4">Qualification</dt><dd className="col-7 col-sm-8">{detail.teacher.qualification || '—'}</dd>
                 <dt className="col-5 col-sm-4">Homework given</dt><dd className="col-7 col-sm-8">{detail.teacher.homeworkCount ?? 0}</dd>
                 <dt className="col-5 col-sm-4">Status</dt><dd className="col-7 col-sm-8"><StatusPill status={detail.teacher.status} /></dd>
                 <dt className="col-5 col-sm-4">Joined</dt><dd className="col-7 col-sm-8">{formatDate(detail.teacher.joinedAt)}</dd>

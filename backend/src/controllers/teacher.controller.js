@@ -384,12 +384,22 @@ const getProfile = asyncHandler(async (req, res) => {
     }
   });
 
+  const profile = await prisma.teacherProfile.findUnique({
+    where: { id: teacherId },
+    select: { employeeId: true, department: true, qualification: true },
+  });
+
   res.json({
     success: true,
     data: {
       classes: [...classes.values()],
       subjects: [...new Set(assignments.map((item) => item.subject.name))].sort(),
       homeworkCount: assignments.length,
+      profile: {
+        employeeId: profile ? profile.employeeId : null,
+        department: profile ? profile.department || null : null,
+        qualification: profile ? profile.qualification || null : null,
+      },
     },
   });
 });

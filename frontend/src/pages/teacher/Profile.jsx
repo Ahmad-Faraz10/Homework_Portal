@@ -22,9 +22,10 @@ export default function TeacherProfile() {
               <h2 className="h6 fw-semibold mb-3">Account</h2>
               <dl className="row mb-0">
                 <dt className="col-5">Name</dt><dd className="col-7 fw-semibold">{user?.fullName}</dd>
-                <dt className="col-5">Employee ID</dt><dd className="col-7">{user?.teacherProfile?.employeeId || '—'}</dd>
+                <dt className="col-5">Employee ID</dt><dd className="col-7">{data?.profile?.employeeId || user?.teacherProfile?.employeeId || '—'}</dd>
                 <dt className="col-5">Email</dt><dd className="col-7">{user?.email || '—'}</dd>
-                <dt className="col-5">Department</dt><dd className="col-7">{user?.teacherProfile?.department || '—'}</dd>
+                <dt className="col-5">Department</dt><dd className="col-7">{data?.profile?.department || user?.teacherProfile?.department || '—'}</dd>
+                <dt className="col-5">Qualification</dt><dd className="col-7">{data?.profile?.qualification || user?.teacherProfile?.qualification || '—'}</dd>
                 <dt className="col-5">Status</dt><dd className="col-7">{user?.status}</dd>
               </dl>
             </Card.Body>
