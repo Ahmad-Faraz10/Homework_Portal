@@ -13,6 +13,7 @@ import NotFound from './pages/public/NotFound.jsx';
 import AdminDashboard from './pages/admin/Dashboard.jsx';
 import AdminTeachers from './pages/admin/Teachers.jsx';
 import AdminStudents from './pages/admin/Students.jsx';
+import AdminBackup from './pages/admin/Backup.jsx';
 
 import TeacherDashboard from './pages/teacher/Dashboard.jsx';
 import TeacherNewHomework from './pages/teacher/NewHomework.jsx';
@@ -47,6 +48,7 @@ export default function App() {
         <Route index element={<AdminDashboard />} />
         <Route path="teachers" element={<AdminTeachers />} />
         <Route path="students" element={<AdminStudents />} />
+        <Route path="backup" element={<AdminBackup />} />
       </Route>
 
       <Route
