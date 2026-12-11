@@ -134,6 +134,27 @@ async function main() {
       assert.ok(Number(info.freeBytes) >= 0, 'free space is reported');
     }),
 
+    step('database size stays the same when people log in', async () => {
+      const before = await request('GET', '/api/admin/storage', { token: ctx.admin.token });
+      assert.equal(before.status, 200);
+      const firstSize = before.body.data.usedBytes;
+
+      // Signing in writes a "last login" timestamp; that must not change the
+      // figure the admin dashboard shows for database storage.
+      await login('ahmad@school.edu', 'Ahmad@123');
+      await login('ahmad@school.edu', 'Ahmad@123');
+
+      const after = await request('GET', '/api/admin/storage', { token: ctx.admin.token });
+      assert.equal(after.status, 200);
+      assert.equal(
+        after.body.data.usedBytes,
+        firstSize,
+        `storage size must not change on login (was ${firstSize}, now ${after.body.data.usedBytes})`
+      );
+      assert.equal(after.body.data.percentUsed, before.body.data.percentUsed, 'used percentage stays stable too');
+      assert.ok(Number.isFinite(Number(after.body.data.journalBytes)), 'temporary journal size is reported separately');
+    }),
+
     step('admin sees student name and class in the student list', async () => {
       const res = await request('GET', '/api/admin/students', { token: ctx.admin.token });
       assert.equal(res.status, 200);
