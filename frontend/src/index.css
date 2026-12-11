@@ -262,6 +262,28 @@ a:hover { color: var(--brand-ink); }
 /* Long homework titles wrap onto extra lines instead of being cut off with
    an ellipsis or pushing the row wider than the card. */
 .wrap-title { overflow-wrap: anywhere; word-break: break-word; white-space: normal; line-height: 1.35; }
+
+/* Backup & restore page */
+.surface-subtle {
+  background: var(--surface-2, #f6f7fb);
+  border: 1px solid var(--line, #e3e6ef);
+  border-radius: 12px;
+}
+.backup-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--surface-2, #f1f3f9);
+  color: var(--muted, #5b6478);
+}
+.backup-icon-primary {
+  background: rgba(37, 99, 235, 0.12);
+  color: #2563eb;
+}
 .page-title, .page-sub { overflow-wrap: anywhere; word-break: break-word; }
 
 /* Nothing may run outside the page: every card, modal, alert and table cell
