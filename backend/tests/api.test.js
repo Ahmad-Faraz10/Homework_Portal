@@ -531,7 +531,7 @@ async function main() {
       assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 200));
       assert.match(res.headers['content-disposition'] || '', /attachment; filename="school-portal-backup-.*\.json"/);
 
-      const dump = JSON.parse(res.body.toString('utf8'));
+      const dump = Buffer.isBuffer(res.body) ? JSON.parse(res.body.toString('utf8')) : res.body;
       ctx.backup = dump;
       assert.equal(dump.format, 'school-portal-backup');
       assert.ok(dump.tables.user.length >= 3, 'every account is in the backup');
@@ -544,19 +544,19 @@ async function main() {
 
     step('admin downloads student, teacher, homework and report sections separately', async () => {
       const expected = {
-        students: /Admission No,Roll No,Student Name,Login Mobile/,
-        teachers: /Employee ID,Teacher Name,Login Email/,
-        homework: /Homework ID,Title,Class,Subject,Teacher/,
-        reports: /Student,Admission No,Class,Homework,Subject,Submitted/,
+        students: { header: /Admission No,Roll No,Student Name,Login Mobile/, file: 'student-logins' },
+        teachers: { header: /Employee ID,Teacher Name,Login Email/, file: 'teacher-logins' },
+        homework: { header: /Homework ID,Title,Class,Subject,Teacher/, file: 'homework' },
+        reports: { header: /Student,Admission No,Class,Homework,Subject,Submitted/, file: 'student-homework-reports' },
       };
-      for (const [section, header] of Object.entries(expected)) {
+      for (const [section, expectedSection] of Object.entries(expected)) {
         // eslint-disable-next-line no-await-in-loop
         const res = await request('GET', `/api/admin/backup/export/${section}`, { token: ctx.admin.token });
         assert.equal(res.status, 200, `${section} -> ${res.status}`);
         assert.match(res.headers['content-type'] || '', /text\/csv/);
-        assert.match(res.headers['content-disposition'] || '', new RegExp(`${section}-.*\\.csv`));
+        assert.match(res.headers['content-disposition'] || '', new RegExp(`${expectedSection.file}-.*\\.csv`));
         const csv = res.body.toString('utf8');
-        assert.match(csv, header, `${section} headers`);
+        assert.match(csv, expectedSection.header, `${section} headers`);
         assert.ok(csv.trim().split('\r\n').length >= 2, `${section} has at least one data row`);
       }
       const unknown = await request('GET', '/api/admin/backup/export/nonsense', { token: ctx.admin.token });
