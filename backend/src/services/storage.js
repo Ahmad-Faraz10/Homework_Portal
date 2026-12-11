@@ -3,7 +3,12 @@
  * Database storage usage for the admin dashboard pie chart.
  *
  * The numbers are measured, not estimated:
- *  - SQLite: size of the database file plus its WAL/SHM companions on disk.
+ *  - SQLite: size of the committed database file. The write-ahead log and the
+ *            shared-memory file are folded back in (checkpoint) before measuring
+ *            and are reported separately, because they grow and shrink with
+ *            ordinary activity such as a sign-in. Counting them made the pie
+ *            chart change every time somebody logged in, even though no data
+ *            had really been added.
  *  - MySQL:  data + index length of the current schema.
  *
  * Capacity comes from an explicit quota (DB_STORAGE_LIMIT_MB) when the
@@ -42,6 +47,22 @@ const fileSize = (file) => {
   }
 };
 
+/**
+ * Fold the write-ahead log back into the main file before measuring.
+ *
+ * Without this, a single UPDATE (for example the "last login" timestamp that is
+ * written on every sign-in) enlarges the WAL file, so the reported database size
+ * changed on each login. After a checkpoint the measured file holds exactly the
+ * committed data, which is the number the administrator cares about.
+ */
+const checkpoint = async () => {
+  try {
+    await prisma.$queryRawUnsafe('PRAGMA wal_checkpoint(TRUNCATE)');
+  } catch {
+    // Not in WAL mode (or the pragma is unsupported): measure the files as they are.
+  }
+};
+
 /** Total/free bytes of the volume holding the database, when the OS reports it. */
 const volumeSpace = (dir) => {
   try {
@@ -74,11 +95,14 @@ const countTables = async () => {
 const databaseStorage = async () => {
   const quota = quotaBytes();
   let usedBytes = 0;
+  let journalBytes = 0;
   let volume = null;
 
   if (env.isSqlite) {
     const file = sqliteFile();
-    usedBytes = fileSize(file) + fileSize(`${file}-wal`) + fileSize(`${file}-shm`);
+    await checkpoint();
+    usedBytes = fileSize(file);
+    journalBytes = fileSize(`${file}-wal`) + fileSize(`${file}-shm`);
     volume = volumeSpace(path.dirname(file));
   } else {
     try {
@@ -102,6 +126,7 @@ const databaseStorage = async () => {
     persistent: Boolean(env.dataDir),
     dataDir: env.dataDir || null,
     usedBytes,
+    journalBytes,
     capacityBytes,
     freeBytes,
     percentUsed: percentUsed === null ? null : Number(percentUsed.toFixed(2)),
