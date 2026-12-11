@@ -13,6 +13,7 @@ const { classLabel, normalizeClass } = require('../services/classroom');
 const { ROLES, USER_STATUS, SUBMISSION_STATUS } = require('../config/constants');
 const { hashPassword, generateTemporaryPassword } = require('../utils/password');
 const { recordAudit } = require('../middleware/audit');
+const { databaseStorage } = require('../services/storage');
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -441,15 +442,7 @@ const deleteStudentPermanently = asyncHandler(async (req, res) => {
 
 /** Reports whether student data survives the next deploy. */
 const storageInfo = asyncHandler(async (req, res) => {
-  const env = require('../config/env');
-  res.json({
-    success: true,
-    data: {
-      persistent: Boolean(env.dataDir),
-      dataDir: env.dataDir || null,
-      database: env.isSqlite ? 'file' : 'mysql',
-    },
-  });
+  res.json({ success: true, data: await databaseStorage() });
 });
 
 /** Removing an account keeps the homework history but stops all sign-in. */
