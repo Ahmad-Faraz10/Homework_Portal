@@ -4,6 +4,7 @@ import { Dropdown } from 'react-bootstrap';
 import {
   Award,
   BookOpen,
+  DatabaseBackup,
   GraduationCap,
   LayoutDashboard,
   LogOut,
@@ -25,6 +26,7 @@ const NAV = {
     { to: '/admin', label: 'Dashboard', end: true, icon: LayoutDashboard },
     { to: '/admin/teachers', label: 'Teachers', icon: Users },
     { to: '/admin/students', label: 'Students', icon: GraduationCap },
+    { to: '/admin/backup', label: 'Backup', icon: DatabaseBackup },
   ],
   TEACHER: [
     { to: '/teacher', label: 'My homework', end: true, icon: BookOpen },
@@ -206,6 +208,7 @@ export default function PortalLayout() {
                   <>
                     <Dropdown.Item as={Link} to="/admin/teachers">Teachers</Dropdown.Item>
                     <Dropdown.Item as={Link} to="/admin/students">Students</Dropdown.Item>
+                    <Dropdown.Item as={Link} to="/admin/backup">Backup &amp; restore</Dropdown.Item>
                   </>
                 )}
                 <Dropdown.Divider />
