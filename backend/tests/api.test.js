@@ -512,6 +512,100 @@ async function main() {
       });
       assert.equal(res.status, 400, 'closed homework rejects new answers');
     }),
+
+    step('only the administrator can download or restore a backup', async () => {
+      const teacherDownload = await request('GET', '/api/admin/backup', { token: ctx.teacher.token });
+      assert.equal(teacherDownload.status, 403);
+
+      const form = new FormData();
+      form.append('file', new Blob(['{}'], { type: 'application/json' }), 'x.json');
+      const studentUpload = await request('POST', '/api/admin/backup/restore', {
+        token: ctx.student.token,
+        form,
+      });
+      assert.equal(studentUpload.status, 403);
+    }),
+
+    step('admin downloads a full backup of every table', async () => {
+      const res = await request('GET', '/api/admin/backup', { token: ctx.admin.token });
+      assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 200));
+      assert.match(res.headers['content-disposition'] || '', /attachment; filename="school-portal-backup-.*\.json"/);
+
+      const dump = JSON.parse(res.body.toString('utf8'));
+      ctx.backup = dump;
+      assert.equal(dump.format, 'school-portal-backup');
+      assert.ok(dump.tables.user.length >= 3, 'every account is in the backup');
+      assert.ok(dump.tables.assignment.length >= 1, 'homework is in the backup');
+      assert.ok(dump.tables.evaluation.length >= 1, 'marks are in the backup');
+      assert.equal(dump.totalRecords, Object.values(dump.counts).reduce((sum, n) => sum + n, 0));
+      assert.ok(dump.tables.user.some((user) => user.role === 'ADMIN'), 'administrator included');
+      assert.ok(dump.tables.user.every((user) => typeof user.passwordHash === 'string'), 'logins keep passwords');
+    }),
+
+    step('admin downloads student, teacher, homework and report sections separately', async () => {
+      const expected = {
+        students: /Admission No,Roll No,Student Name,Login Mobile/,
+        teachers: /Employee ID,Teacher Name,Login Email/,
+        homework: /Homework ID,Title,Class,Subject,Teacher/,
+        reports: /Student,Admission No,Class,Homework,Subject,Submitted/,
+      };
+      for (const [section, header] of Object.entries(expected)) {
+        // eslint-disable-next-line no-await-in-loop
+        const res = await request('GET', `/api/admin/backup/export/${section}`, { token: ctx.admin.token });
+        assert.equal(res.status, 200, `${section} -> ${res.status}`);
+        assert.match(res.headers['content-type'] || '', /text\/csv/);
+        assert.match(res.headers['content-disposition'] || '', new RegExp(`${section}-.*\\.csv`));
+        const csv = res.body.toString('utf8');
+        assert.match(csv, header, `${section} headers`);
+        assert.ok(csv.trim().split('\r\n').length >= 2, `${section} has at least one data row`);
+      }
+      const unknown = await request('GET', '/api/admin/backup/export/nonsense', { token: ctx.admin.token });
+      assert.equal(unknown.status, 404);
+    }),
+
+    step('backup upload rejects a file that is not a backup', async () => {
+      const form = new FormData();
+      form.append('file', new Blob([JSON.stringify({ hello: 'world' })], { type: 'application/json' }), 'nope.json');
+      const res = await request('POST', '/api/admin/backup/restore', { token: ctx.admin.token, form });
+      assert.equal(res.status, 400);
+      assert.match(res.body.message, /not created by the portal/i);
+    }),
+
+    step('uploading the backup puts every account and mark back after maintenance', async () => {
+      const before = {
+        evaluations: await prisma.evaluation.count(),
+        users: await prisma.user.count(),
+        assignments: await prisma.assignment.count(),
+      };
+      const student = await prisma.studentProfile.findFirst({ include: { user: true } });
+      const originalName = student.user.fullName;
+
+      // Simulate the data loss an administrator might hit during maintenance.
+      await prisma.evaluation.deleteMany({});
+      await prisma.user.update({ where: { id: student.userId }, data: { fullName: 'Maintenance Placeholder' } });
+      assert.equal(await prisma.evaluation.count(), 0);
+
+      const form = new FormData();
+      form.append(
+        'file',
+        new Blob([JSON.stringify(ctx.backup)], { type: 'application/json' }),
+        'school-portal-backup.json'
+      );
+      const res = await request('POST', '/api/admin/backup/restore', { token: ctx.admin.token, form });
+      assert.equal(res.status, 200, JSON.stringify(res.body).slice(0, 300));
+      assert.equal(res.body.data.totalRecords, ctx.backup.totalRecords);
+
+      assert.equal(await prisma.user.count(), before.users, 'accounts restored');
+      assert.equal(await prisma.assignment.count(), before.assignments, 'homework restored');
+      assert.equal(await prisma.evaluation.count(), before.evaluations, 'marks restored');
+      const restored = await prisma.user.findUnique({ where: { id: student.userId } });
+      assert.equal(restored.fullName, originalName, 'restored student name');
+
+      // The administrator can still sign in with the restored password.
+      const again = await login('ahmad@school.edu', 'Ahmad@123');
+      assert.equal(again.user.role, 'ADMIN');
+      ctx.admin = again;
+    }),
   ];
 
   console.log('\n[test] running API scenarios');
