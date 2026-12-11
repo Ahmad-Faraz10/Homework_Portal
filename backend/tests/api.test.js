@@ -122,6 +122,18 @@ async function main() {
       assert.ok(stats.homework >= 1, 'homework total present');
     }),
 
+    step('admin sees database storage usage for the pie chart', async () => {
+      const res = await request('GET', '/api/admin/storage', { token: ctx.admin.token });
+      assert.equal(res.status, 200);
+      const info = res.body.data;
+      assert.equal(info.engine, 'sqlite', 'storage report names the database engine');
+      assert.ok(Number(info.usedBytes) > 0, 'database reports a real size in bytes');
+      assert.ok(Number(info.capacityBytes) > 0, 'a capacity is reported for the chart');
+      assert.ok(Number(info.tableCount) > 0, 'tables are counted');
+      assert.ok(Number(info.percentUsed) >= 0 && Number(info.percentUsed) <= 100, 'percent used is a valid share');
+      assert.ok(Number(info.freeBytes) >= 0, 'free space is reported');
+    }),
+
     step('admin sees student name and class in the student list', async () => {
       const res = await request('GET', '/api/admin/students', { token: ctx.admin.token });
       assert.equal(res.status, 200);
