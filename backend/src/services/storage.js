@@ -23,8 +23,16 @@ const quotaBytes = () => {
   return Number.isFinite(mb) && mb > 0 ? Math.round(mb * MB) : 0;
 };
 
-/** `file:/data/school.db?connection_limit=1` -> `/data/school.db` */
-const sqliteFile = () => String(env.databaseUrl || '').replace(/^file:/i, '').split('?')[0];
+/**
+ * `file:/data/school.db?connection_limit=1` -> `/data/school.db`
+ * Prisma resolves a relative `file:./x.db` against the schema folder
+ * (backend/prisma), so the same rule is applied here before measuring.
+ */
+const sqliteFile = () => {
+  const raw = String(env.databaseUrl || '').replace(/^file:/i, '').split('?')[0];
+  if (!raw) return '';
+  return path.isAbsolute(raw) ? raw : path.resolve(__dirname, '../../prisma', raw);
+};
 
 const fileSize = (file) => {
   try {
