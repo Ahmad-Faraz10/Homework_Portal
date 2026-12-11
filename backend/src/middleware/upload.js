@@ -59,10 +59,28 @@ const wrap = (uploader) => (req, res, next) =>
 const uploadQuestionFiles = wrap(makeUploader(5, 'attachments'));
 const uploadSubmissionFiles = wrap(makeUploader(5, 'files'));
 
+/**
+ * Backup files are JSON and can be large, so they are kept in memory and are
+ * not written into the uploads folder like homework attachments.
+ */
+const backupUploader = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 100 * 1024 * 1024, files: 1 },
+}).single('file');
+
+const uploadBackupFile = (req, res, next) =>
+  backupUploader(req, res, (error) => {
+    if (!error) return next();
+    if (error.code === 'LIMIT_FILE_SIZE') {
+      return next(new ApiError(413, 'Backup file is too large. Maximum size is 100MB'));
+    }
+    return next(new ApiError(400, error.message || 'Backup upload failed'));
+  });
+
 const removeFile = (storedName) => {
   if (!storedName) return;
   const full = path.join(env.uploadDir, path.basename(storedName));
   fs.promises.unlink(full).catch(() => {});
 };
 
-module.exports = { uploadQuestionFiles, uploadSubmissionFiles, ALLOWED_MIME, removeFile };
+module.exports = { uploadQuestionFiles, uploadSubmissionFiles, uploadBackupFile, ALLOWED_MIME, removeFile };
