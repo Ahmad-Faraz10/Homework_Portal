@@ -14,6 +14,11 @@ const { ROLES, USER_STATUS, SUBMISSION_STATUS } = require('../config/constants')
 const { hashPassword, generateTemporaryPassword } = require('../utils/password');
 const { recordAudit } = require('../middleware/audit');
 const { databaseStorage } = require('../services/storage');
+const {
+  exportBackup,
+  exportSectionCsv,
+  restoreBackup: restoreBackupData,
+} = require('../services/backup');
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -445,6 +450,80 @@ const storageInfo = asyncHandler(async (req, res) => {
   res.json({ success: true, data: await databaseStorage() });
 });
 
+/** `2026-12-11-1530` - keeps every downloaded file name unique. */
+const stamp = () => {
+  const now = new Date();
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${now.getUTCFullYear()}-${pad(now.getUTCMonth() + 1)}-${pad(now.getUTCDate())}-${pad(now.getUTCHours())}${pad(
+    now.getUTCMinutes()
+  )}`;
+};
+
+const sendDownload = (res, { body, filename, contentType }) => {
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.send(body);
+};
+
+/** Everything the portal needs to be put back exactly as it is now. */
+const downloadBackup = asyncHandler(async (req, res) => {
+  const dump = await exportBackup();
+  recordAudit(req, {
+    action: 'BACKUP_DOWNLOAD',
+    entity: 'Backup',
+    meta: { totalRecords: dump.totalRecords, files: dump.uploads.included },
+  });
+  sendDownload(res, {
+    body: JSON.stringify(dump),
+    filename: `school-portal-backup-${stamp()}.json`,
+    contentType: 'application/json; charset=utf-8',
+  });
+});
+
+/** One readable spreadsheet: student logins, teacher logins, homework or reports. */
+const downloadBackupSection = asyncHandler(async (req, res) => {
+  const section = await exportSectionCsv(req.params.section);
+  recordAudit(req, {
+    action: 'BACKUP_EXPORT',
+    entity: 'Backup',
+    entityId: req.params.section,
+    meta: { rows: section.rowCount },
+  });
+  sendDownload(res, {
+    body: section.csv,
+    filename: `${section.filename}-${stamp()}.csv`,
+    contentType: 'text/csv; charset=utf-8',
+  });
+});
+
+/** Upload a downloaded backup after maintenance: it replaces the whole database. */
+const uploadBackup = asyncHandler(async (req, res) => {
+  if (!req.file || !req.file.buffer || !req.file.buffer.length) {
+    throw ApiError.badRequest('Choose the backup file you downloaded before maintenance');
+  }
+  let dump;
+  try {
+    dump = JSON.parse(req.file.buffer.toString('utf8'));
+  } catch {
+    throw ApiError.badRequest('That file is not a valid backup file (it could not be read)');
+  }
+
+  const result = await restoreBackupData(dump);
+  recordAudit(req, {
+    action: 'BACKUP_RESTORE',
+    entity: 'Backup',
+    meta: { totalRecords: result.totalRecords, backupCreatedAt: result.backupCreatedAt },
+  });
+
+  res.json({
+    success: true,
+    message: `Backup restored. ${result.totalRecords} records and ${result.filesRestored} files are back in the portal.`,
+    data: result,
+  });
+});
+
 /** Removing an account keeps the homework history but stops all sign-in. */
 const removeUser = asyncHandler(async (req, res) => {
   const user = await prisma.user.findUnique({ where: { id: Number(req.params.id) } });
@@ -480,4 +559,7 @@ module.exports = {
   deleteTeacherPermanently,
   deleteStudentPermanently,
   storageInfo,
+  downloadBackup,
+  downloadBackupSection,
+  uploadBackup,
 };
