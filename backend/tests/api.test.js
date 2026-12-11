@@ -498,8 +498,7 @@ async function main() {
       assert.ok([401, 403].includes(blocked.status), `removed account login -> ${blocked.status}`);
     }),
 
-    step('teacher can close homework so answers stop', async () => {
-      const closed = await request('PATCH', `/api/teachers/homework/${ctx.homeworkId}`, {
+    step('teacher can close homework so answers stop', async () => {      const closed = await request('PATCH', `/api/teachers/homework/${ctx.homeworkId}`, {
         token: ctx.teacher.token,
         body: { status: 'CLOSED' },
       });
