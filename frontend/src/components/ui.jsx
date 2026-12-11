@@ -190,6 +190,15 @@ export function PaginationBar({ page, limit, total, onChange }) {
   );
 }
 
+export const formatBytes = (bytes, decimals = 1) => {
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const exponent = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
+  const scaled = value / 1024 ** exponent;
+  return `${scaled.toFixed(exponent === 0 ? 0 : decimals)} ${units[exponent]}`;
+};
+
 export const formatDate = (value) => (value ? new Date(value).toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 export const formatDateTime = (value) =>
   value ? new Date(value).toLocaleString(undefined, { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
