@@ -63,6 +63,44 @@ const checkpoint = async () => {
   }
 };
 
+/** One numeric PRAGMA value, or 0 when it is unavailable. */
+const pragmaValue = async (name) => {
+  try {
+    const rows = await prisma.$queryRawUnsafe(`PRAGMA ${name}`);
+    const row = rows && rows[0] ? rows[0] : null;
+    if (!row) return 0;
+    return Number(row[Object.keys(row)[0]]) || 0;
+  } catch {
+    return 0;
+  }
+};
+
+/**
+ * Live page accounting for SQLite.
+ *
+ * `dataBytes` counts the pages that actually hold rows (free pages excluded), so
+ * the figure the administrator sees follows the stored data instead of the file
+ * history. That is what makes it dynamic: storing records grows it, deleting
+ * them releases pages back to the reusable pool, while an in-place update such
+ * as the "last login" timestamp leaves it untouched.
+ */
+const pageStats = async () => {
+  const [pageCount, pageSize, freePages] = await Promise.all([
+    pragmaValue('page_count'),
+    pragmaValue('page_size'),
+    pragmaValue('freelist_count'),
+  ]);
+  if (!pageCount || !pageSize) return null;
+  const reusableBytes = freePages * pageSize;
+  return {
+    pageCount,
+    pageSize,
+    freePages,
+    reusableBytes,
+    dataBytes: Math.max(0, pageCount - freePages) * pageSize,
+  };
+};
+
 /** Total/free bytes of the volume holding the database, when the OS reports it. */
 const volumeSpace = (dir) => {
   try {
@@ -95,14 +133,19 @@ const countTables = async () => {
 const databaseStorage = async () => {
   const quota = quotaBytes();
   let usedBytes = 0;
+  let fileBytes = 0;
+  let reusableBytes = 0;
   let journalBytes = 0;
   let volume = null;
 
   if (env.isSqlite) {
     const file = sqliteFile();
     await checkpoint();
-    usedBytes = fileSize(file);
+    fileBytes = fileSize(file);
     journalBytes = fileSize(`${file}-wal`) + fileSize(`${file}-shm`);
+    const pages = await pageStats();
+    usedBytes = pages && pages.dataBytes > 0 ? pages.dataBytes : fileBytes;
+    reusableBytes = pages ? pages.reusableBytes : 0;
     volume = volumeSpace(path.dirname(file));
   } else {
     try {
@@ -126,6 +169,8 @@ const databaseStorage = async () => {
     persistent: Boolean(env.dataDir),
     dataDir: env.dataDir || null,
     usedBytes,
+    fileBytes: env.isSqlite ? fileBytes : null,
+    reusableBytes,
     journalBytes,
     capacityBytes,
     freeBytes,
