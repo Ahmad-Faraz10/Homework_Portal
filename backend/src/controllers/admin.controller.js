@@ -447,6 +447,9 @@ const deleteStudentPermanently = asyncHandler(async (req, res) => {
 
 /** Reports whether student data survives the next deploy. */
 const storageInfo = asyncHandler(async (req, res) => {
+  // Measured on every request: never let a browser or proxy replay an old figure.
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  res.setHeader('Pragma', 'no-cache');
   res.json({ success: true, data: await databaseStorage() });
 });
 
