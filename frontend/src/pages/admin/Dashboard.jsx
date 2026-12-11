@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, BookOpen, CheckCircle2, GraduationCap, Users } from 'lucide-react';
 import { apiGet } from '../../services/api.js';
 import useFetch from '../../hooks/useFetch.js';
+import { Doughnut } from '../../components/charts.jsx';
 import {
   DataTable,
   ErrorAlert,
@@ -13,13 +14,49 @@ import {
   SectionCard,
   StatCard,
   StatusPill,
+  formatBytes,
   formatDate,
 } from '../../components/ui.jsx';
 
 export default function AdminDashboard() {
   const { data, loading, error, reload } = useFetch(() => apiGet('/admin/overview'), []);
+  const storage = useFetch(() => apiGet('/admin/storage'), []);
   const stats = data?.stats || {};
   const checkedPct = stats.submissions ? Math.round((stats.graded / stats.submissions) * 100) : 0;
+
+  const storageInfo = storage.data || {};
+  const usedBytes = Number(storageInfo.usedBytes || 0);
+  const capacityBytes = Number(storageInfo.capacityBytes || 0);
+  const hasCapacity = capacityBytes > 0;
+  const freeBytes = hasCapacity ? Math.max(capacityBytes - usedBytes, 0) : 0;
+  const usedPct = hasCapacity ? Math.min(100, (usedBytes / capacityBytes) * 100) : 0;
+  const usedPctLabel = hasCapacity ? `${usedPct >= 10 ? Math.round(usedPct) : usedPct.toFixed(1)}%` : '—';
+  const storageChartData = {
+    labels: hasCapacity ? ['Used', 'Free'] : ['Used'],
+    datasets: [
+      {
+        data: hasCapacity ? [usedBytes, freeBytes] : [usedBytes || 1],
+        backgroundColor: hasCapacity ? ['#1d4ed8', '#e2e8f0'] : ['#1d4ed8'],
+        borderWidth: 0,
+        hoverOffset: 3,
+      },
+    ],
+  };
+  const storageChartOptions = {
+    responsive: true,
+    maintainAspectRatio: false,
+    cutout: '72%',
+    plugins: {
+      legend: {
+        position: 'bottom',
+        labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 9, boxHeight: 9, padding: 14 },
+      },
+      tooltip: {
+        callbacks: { label: (item) => `${item.label}: ${formatBytes(item.parsed)}` },
+      },
+    },
+  };
+  const storageEngineLabel = storageInfo.engine === 'sqlite' ? 'SQLite file database' : 'MySQL database';
 
   return (
     <>
@@ -108,6 +145,57 @@ export default function AdminDashboard() {
                 </div>
               </div>
             </div>
+          </div>
+
+          <div className="span-12">
+            <SectionCard
+              title="Database storage"
+              subtitle={
+                storage.data
+                  ? `${storageEngineLabel}${storageInfo.persistent ? ' on the persistent disk' : ' inside the app container'}`
+                  : 'How much of the database is used'
+              }
+              bodyClassName="pt-2"
+            >
+              <ErrorAlert message={storage.error} onRetry={storage.reload} />
+              {storage.loading && <Loader label="Reading database size…" />}
+              {storage.data && (
+                <div className="d-flex flex-wrap align-items-center gap-4">
+                  <div className="storage-figure">
+                    <Doughnut data={storageChartData} options={storageChartOptions} />
+                    <div className="storage-figure-center">
+                      <div className="storage-pct">{usedPctLabel}</div>
+                      <div className="small muted">used</div>
+                    </div>
+                  </div>
+                  <div className="flex-grow-1" style={{ minWidth: 220 }}>
+                    <div className="d-flex align-items-baseline flex-wrap gap-2">
+                      <span className="fw-bold" style={{ fontSize: '1.5rem', color: 'var(--ink)' }}>
+                        {formatBytes(usedBytes)}
+                      </span>
+                      <span className="small muted">
+                        of {hasCapacity ? formatBytes(capacityBytes) : 'unknown capacity'} used
+                      </span>
+                    </div>
+                    <div className="small muted mt-1">
+                      {hasCapacity ? `${formatBytes(freeBytes)} still free` : 'No capacity limit reported'}
+                      {' · '}
+                      {storageInfo.tableCount ?? 0} tables
+                    </div>
+                    <div className="mt-3">
+                      <Progress value={hasCapacity ? usedPct : 0} max={100} tone={usedPct >= 85 ? 'warn' : 'brand'} />
+                    </div>
+                    <div className="small muted mt-2">
+                      {storageInfo.limitSource === 'quota'
+                        ? 'Measured against the database limit set for this deployment.'
+                        : storageInfo.limitSource === 'disk'
+                          ? 'Measured against the disk that holds the database file.'
+                          : 'Only the used size is available for this database.'}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </SectionCard>
           </div>
 
           <div className="span-12">
