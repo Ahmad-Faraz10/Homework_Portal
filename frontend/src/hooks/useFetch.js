@@ -11,8 +11,11 @@ export default function useFetch(fn, deps = []) {
   const fnRef = useRef(fn);
   fnRef.current = fn;
 
-  const run = useCallback(async () => {
-    setLoading(true);
+  const run = useCallback(async (options) => {
+    // `reload({ silent: true })` refreshes the data in place without flashing the
+    // loader, so live figures can update quietly while the page stays usable.
+    const silent = Boolean(options && options.silent === true);
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const result = await fnRef.current();
