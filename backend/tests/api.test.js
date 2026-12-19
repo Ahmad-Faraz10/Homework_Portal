@@ -155,6 +155,31 @@ async function main() {
       assert.ok(Number.isFinite(Number(after.body.data.journalBytes)), 'temporary journal size is reported separately');
     }),
 
+    step('database storage grows when new records are stored', async () => {
+      const before = await request('GET', '/api/admin/storage', { token: ctx.admin.token });
+      assert.equal(before.status, 200);
+      assert.ok(String(before.headers['cache-control'] || '').includes('no-store'), 'storage figure is never cached');
+      const beforeBytes = Number(before.body.data.usedBytes);
+
+      // Store records the way the admin panel does, then measure again.
+      for (let i = 0; i < 25; i += 1) {
+        const created = await request('POST', '/api/admin/teachers', {
+          token: ctx.admin.token,
+          body: { fullName: `Storage Growth Teacher ${i}`, email: `growth.teacher.${i}@school.edu`, department: 'Science' },
+        });
+        assert.equal(created.status, 201, JSON.stringify(created.body).slice(0, 200));
+      }
+
+      const after = await request('GET', '/api/admin/storage', { token: ctx.admin.token });
+      assert.equal(after.status, 200);
+      assert.ok(
+        Number(after.body.data.usedBytes) > beforeBytes,
+        `storage must grow when records are stored (was ${beforeBytes}, now ${after.body.data.usedBytes})`
+      );
+      assert.ok(Number(after.body.data.fileBytes) >= Number(after.body.data.usedBytes), 'file size covers the data footprint');
+      assert.ok(Number.isFinite(Number(after.body.data.reusableBytes)), 'reusable space is reported');
+    }),
+
     step('admin sees student name and class in the student list', async () => {
       const res = await request('GET', '/api/admin/students', { token: ctx.admin.token });
       assert.equal(res.status, 200);
