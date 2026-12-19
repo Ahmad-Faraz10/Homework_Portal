@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, BookOpen, CheckCircle2, GraduationCap, Users } from 'lucide-react';
+import { ArrowRight, BookOpen, CheckCircle2, GraduationCap, RefreshCw, Users } from 'lucide-react';
 import { apiGet } from '../../services/api.js';
 import useFetch from '../../hooks/useFetch.js';
 import { Doughnut } from '../../components/charts.jsx';
@@ -21,6 +21,36 @@ import {
 export default function AdminDashboard() {
   const { data, loading, error, reload } = useFetch(() => apiGet('/admin/overview'), []);
   const storage = useFetch(() => apiGet('/admin/storage'), []);
+  const reloadStorage = storage.reload;
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Keep the database figure live. It is measured again when the dashboard opens
+  // (so every fresh sign-in starts from a new reading), whenever the administrator
+  // returns to this tab, and on a short timer, so records stored by anybody else
+  // show up without a manual page reload.
+  const refreshStorage = useCallback(async (silent = true) => {
+    setRefreshing(true);
+    try {
+      await reloadStorage({ silent });
+    } finally {
+      setRefreshing(false);
+    }
+  }, [reloadStorage]);
+
+  useEffect(() => {
+    const onReturn = () => {
+      if (document.visibilityState === 'visible') refreshStorage(true);
+    };
+    const timer = setInterval(onReturn, 15000);
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
+  }, [refreshStorage]);
+
   const stats = data?.stats || {};
   const checkedPct = stats.submissions ? Math.round((stats.graded / stats.submissions) * 100) : 0;
 
@@ -30,7 +60,15 @@ export default function AdminDashboard() {
   const hasCapacity = capacityBytes > 0;
   const freeBytes = hasCapacity ? Math.max(capacityBytes - usedBytes, 0) : 0;
   const usedPct = hasCapacity ? Math.min(100, (usedBytes / capacityBytes) * 100) : 0;
-  const usedPctLabel = hasCapacity ? `${usedPct >= 10 ? Math.round(usedPct) : usedPct.toFixed(1)}%` : '—';
+  const usedPctLabel = !hasCapacity
+    ? '—'
+    : usedPct === 0
+      ? '0%'
+      : usedPct < 0.1
+        ? '<0.1%'
+        : usedPct >= 10
+          ? `${Math.round(usedPct)}%`
+          : `${usedPct.toFixed(1)}%`;
   const storageChartData = {
     labels: hasCapacity ? ['Used', 'Free'] : ['Used'],
     datasets: [
@@ -155,6 +193,17 @@ export default function AdminDashboard() {
                   ? `${storageEngineLabel}${storageInfo.persistent ? ' on the persistent disk' : ' inside the app container'}`
                   : 'How much of the database is used'
               }
+              action={
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1"
+                  onClick={() => refreshStorage(true)}
+                  disabled={refreshing || storage.loading}
+                >
+                  <RefreshCw size={14} strokeWidth={2} />
+                  {refreshing ? 'Refreshing…' : 'Refresh'}
+                </button>
+              }
               bodyClassName="pt-2"
             >
               <ErrorAlert message={storage.error} onRetry={storage.reload} />
@@ -181,6 +230,15 @@ export default function AdminDashboard() {
                       {hasCapacity ? `${formatBytes(freeBytes)} still free` : 'No capacity limit reported'}
                       {' · '}
                       {storageInfo.tableCount ?? 0} tables
+                    </div>
+                    <div className="small muted mt-1">
+                      File {formatBytes(Number(storageInfo.fileBytes || usedBytes))}
+                      {Number(storageInfo.reusableBytes) > 0
+                        ? ` · ${formatBytes(Number(storageInfo.reusableBytes))} reusable space`
+                        : ''}
+                      {storageInfo.checkedAt
+                        ? ` · measured ${new Date(storageInfo.checkedAt).toLocaleTimeString()}`
+                        : ''}
                     </div>
                     <div className="mt-3">
                       <Progress value={hasCapacity ? usedPct : 0} max={100} tone={usedPct >= 85 ? 'warn' : 'brand'} />
