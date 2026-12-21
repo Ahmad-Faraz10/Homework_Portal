@@ -26,6 +26,12 @@ function serializeUser(user) {
           classLevel: student.requestedClass,
           section: student.requestedSection,
           className: classLabel(student.requestedClass, student.requestedSection),
+          pendingClass: student.pendingClass || null,
+          pendingClassName: student.pendingClass
+            ? classLabel(student.pendingClass, student.requestedSection)
+            : null,
+          pendingClassRequestedAt: student.pendingClassRequestedAt || null,
+          hasPendingClassChange: Boolean(student.pendingClass),
         }
       : null,
     teacherProfile: teacher

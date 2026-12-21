@@ -76,6 +76,8 @@ model StudentProfile {
   requestedSection  String    @db.VarChar(10)
   approvalStatus    String    @default("PENDING") @db.VarChar(20) // PENDING | APPROVED | REJECTED
   rejectionReason   String?   @db.VarChar(255)
+  pendingClass      String?   @db.VarChar(40) // class change waiting for admin approval
+  pendingClassRequestedAt DateTime?
   approvedById      Int?
   approvedAt        DateTime?
   createdAt         DateTime  @default(now())
