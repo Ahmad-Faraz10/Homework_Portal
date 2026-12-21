@@ -459,7 +459,7 @@ async function main() {
       assert.equal(req.status, 200, JSON.stringify(req.body).slice(0, 300));
       assert.match(req.body.message || '', /approval/i);
       assert.equal(req.body.data.user.studentProfile.className, 'Class 7 - B', 'old class is still active');
-      assert.equal(req.body.data.user.studentProfile.pendingClassName, 'Class 8');
+      assert.equal(req.body.data.user.studentProfile.pendingClassName, 'Class 8 - B');
 
       const homework = await request('GET', '/api/students/homework', { token: ctx.student.token });
       assert.equal(homework.status, 200);
@@ -471,11 +471,11 @@ async function main() {
       const row = queue.body.data.students.find((item) => item.id === ctx.student.user.id);
       assert.ok(row, 'admin sees the class change request');
       assert.equal(row.className, 'Class 7 - B');
-      assert.equal(row.pendingClassName, 'Class 8');
+      assert.equal(row.pendingClassName, 'Class 8 - B');
 
       const list = await request('GET', '/api/admin/students', { token: ctx.admin.token });
       const listRow = list.body.data.students.find((item) => item.id === ctx.student.user.id);
-      assert.equal(listRow.pendingClassName, 'Class 8', 'student list shows the requested class');
+      assert.equal(listRow.pendingClassName, 'Class 8 - B', 'student list shows the requested class');
 
       const approve = await request('PATCH', `/api/admin/students/${ctx.student.user.id}/class-change`, {
         token: ctx.admin.token,
@@ -496,7 +496,7 @@ async function main() {
         body: { classLevel: '9' },
       });
       assert.equal(req.status, 200);
-      assert.equal(req.body.data.user.studentProfile.pendingClassName, 'Class 9');
+      assert.equal(req.body.data.user.studentProfile.pendingClassName, 'Class 9 - B');
 
       const reject = await request('PATCH', `/api/admin/students/${ctx.student.user.id}/class-change`, {
         token: ctx.admin.token,
@@ -518,7 +518,7 @@ async function main() {
       });
       assert.equal(req.status, 200);
       assert.equal(req.body.data.user.studentProfile.className, 'Class 8 - B');
-      assert.equal(req.body.data.user.studentProfile.pendingClassName, 'Class 7');
+      assert.equal(req.body.data.user.studentProfile.pendingClassName, 'Class 7 - B');
 
       const cancel = await request('PATCH', '/api/students/profile', {
         token: ctx.student.token,
