@@ -56,6 +56,12 @@ const studentRow = (user) => {
     className: profile ? classLabel(profile.requestedClass, profile.requestedSection) : null,
     classLevel: profile ? String(profile.requestedClass || '').replace(/[^\d]/g, '') || null : null,
     section: profile ? profile.requestedSection : null,
+    pendingClass: profile ? profile.pendingClass || null : null,
+    pendingClassName:
+      profile && profile.pendingClass
+        ? classLabel(profile.pendingClass, profile.requestedSection)
+        : null,
+    pendingClassRequestedAt: profile ? profile.pendingClassRequestedAt || null : null,
     approvalStatus: profile ? profile.approvalStatus : 'APPROVED',
     password: user.issuedPassword || null,
     status: user.status,
@@ -548,6 +554,90 @@ const restoreUser = asyncHandler(async (req, res) => {
   res.json({ success: true, message: `${user.fullName} can sign in again.`, data: { id: user.id, status: USER_STATUS.ACTIVE } });
 });
 
+/** Class changes a student asked for wait here until the admin decides. */
+const listClassRequests = asyncHandler(async (req, res) => {
+  const users = await prisma.user.findMany({
+    where: { role: ROLES.STUDENT, studentProfile: { pendingClass: { not: null } } },
+    include: { studentProfile: { include: { _count: { select: { submissions: true } } } } },
+    orderBy: { createdAt: 'asc' },
+  });
+  res.json({ success: true, data: { students: users.map(studentRow) } });
+});
+
+/** Approving moves the student to the requested class; rejecting keeps the old one. */
+const setClassChangeDecision = asyncHandler(async (req, res) => {
+  const decision = String(req.body.decision || req.body.approvalStatus || '').toUpperCase();
+  if (!['APPROVE', 'REJECT'].includes(decision)) {
+    throw ApiError.badRequest('Choose approve or reject');
+  }
+
+  const user = await prisma.user.findFirst({
+    where: { id: Number(req.params.id), role: ROLES.STUDENT },
+    include: { studentProfile: true },
+  });
+  if (!user || !user.studentProfile) throw ApiError.notFound('Student not found');
+  const profile = user.studentProfile;
+  if (!profile.pendingClass) {
+    throw ApiError.badRequest('This student has no class change waiting for approval');
+  }
+
+  const oldClassName = classLabel(profile.requestedClass, profile.requestedSection);
+  const requestedClassName = classLabel(profile.pendingClass, profile.requestedSection);
+
+  if (decision === 'APPROVE') {
+    await prisma.studentProfile.update({
+      where: { id: profile.id },
+      data: {
+        requestedClass: profile.pendingClass,
+        pendingClass: null,
+        pendingClassRequestedAt: null,
+        approvedById: req.user.id,
+        approvedAt: new Date(),
+      },
+    });
+  } else {
+    await prisma.studentProfile.update({
+      where: { id: profile.id },
+      data: { pendingClass: null, pendingClassRequestedAt: null },
+    });
+  }
+
+  await prisma.notification.create({
+    data: {
+      userId: user.id,
+      title: decision === 'APPROVE' ? 'Class change approved' : 'Class change not approved',
+      message:
+        decision === 'APPROVE'
+          ? `The admin approved your class change. You are now in ${requestedClassName}.`
+          : `The admin did not approve your class change. You stay in ${oldClassName}.`,
+      type: 'CLASS_CHANGE',
+      link: '/student/profile',
+    },
+  });
+
+  recordAudit(req, {
+    action: decision === 'APPROVE' ? 'STUDENT_CLASS_CHANGE_APPROVED' : 'STUDENT_CLASS_CHANGE_REJECTED',
+    entity: 'User',
+    entityId: user.id,
+  });
+
+  res.json({
+    success: true,
+    message:
+      decision === 'APPROVE'
+        ? `${user.fullName} is now in ${requestedClassName}.`
+        : `Class change rejected. ${user.fullName} stays in ${oldClassName}.`,
+    data: {
+      id: user.id,
+      decision,
+      className: decision === 'APPROVE' ? requestedClassName : oldClassName,
+      classLevel: String((decision === 'APPROVE' ? profile.pendingClass : profile.requestedClass) || '').replace(/[^\d]/g, '') || null,
+      section: profile.requestedSection,
+      pendingClass: null,
+    },
+  });
+});
+
 module.exports = {
   overview,
   listTeachers,
@@ -559,6 +649,8 @@ module.exports = {
   restoreUser,
   listPendingStudents,
   setStudentApproval,
+  listClassRequests,
+  setClassChangeDecision,
   deleteTeacherPermanently,
   deleteStudentPermanently,
   storageInfo,

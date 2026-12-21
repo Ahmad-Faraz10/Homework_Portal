@@ -17,6 +17,8 @@ router.delete('/teachers/:id/permanent', controller.deleteTeacherPermanently);
 router.get('/students', controller.listStudents);
 router.get('/students/pending', controller.listPendingStudents);
 router.patch('/students/:id/approval', controller.setStudentApproval);
+router.get('/students/class-requests', controller.listClassRequests);
+router.patch('/students/:id/class-change', controller.setClassChangeDecision);
 router.delete('/students/:id/permanent', controller.deleteStudentPermanently);
 router.get('/students/:id', controller.getStudent);
 router.delete('/users/:id', controller.removeUser);
