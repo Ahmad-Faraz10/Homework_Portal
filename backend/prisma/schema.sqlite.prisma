@@ -73,6 +73,8 @@ model StudentProfile {
   requestedSection  String   
   approvalStatus    String    @default("PENDING") // PENDING | APPROVED | REJECTED
   rejectionReason   String?  
+  pendingClass      String?   // class change waiting for admin approval
+  pendingClassRequestedAt DateTime?
   approvedById      Int?
   approvedAt        DateTime?
   createdAt         DateTime  @default(now())
