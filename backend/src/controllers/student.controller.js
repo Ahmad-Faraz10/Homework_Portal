@@ -387,13 +387,16 @@ const updateProfile = asyncHandler(async (req, res) => {
     const wanted = `Class ${level}`;
     if (wanted !== currentClass) {
       classRequested = pendingClass !== wanted;
+      if (classRequested) pendingClassRequestedAt = new Date();
       pendingClass = wanted;
-      pendingClassRequestedAt = new Date();
-    } else if (pendingClass) {
-      classCancelled = true;
-      pendingClass = null;
-      pendingClassRequestedAt = null;
     }
+  }
+
+  if (req.body.cancelClassRequest === true && pendingClass) {
+    pendingClass = null;
+    pendingClassRequestedAt = null;
+    classRequested = false;
+    classCancelled = true;
   }
 
   let passwordHash = null;
