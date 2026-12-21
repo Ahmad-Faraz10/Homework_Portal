@@ -54,11 +54,9 @@ export default function AdminStudents() {
 
   const { data, loading, error, reload } = useFetch(() => apiGet('/admin/students'), []);
   const pending = useFetch(() => apiGet('/admin/students/pending'), []);
-  const classRequests = useFetch(() => apiGet('/admin/students/class-requests'), []);
 
   const all = data?.students || [];
   const waiting = pending.data?.students || [];
-  const classWaiting = classRequests.data?.students || [];
 
   const students = all
     .filter((student) => (classFilter ? student.classLevel === classFilter : true))
@@ -81,7 +79,6 @@ export default function AdminStudents() {
   const refreshAll = () => {
     reload();
     pending.reload();
-    classRequests.reload();
   };
 
   const openProfile = async (student) => {
@@ -104,20 +101,6 @@ export default function AdminStudents() {
       toast.success(response.message || 'Student updated');
       setSelected(null);
       refreshAll();
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const decideClass = async (student, decision) => {
-    setBusyId(student.id);
-    try {
-      const response = await apiPatch(`/admin/students/${student.id}/class-change`, { decision });
-      toast.success(response.message || 'Class change updated');
-      refreshAll();
-      if (selected) openProfile(selected);
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -195,10 +178,9 @@ export default function AdminStudents() {
       <ErrorAlert message={error} onRetry={refreshAll} />
 
       <Row className="g-3 mb-3">
-        <Col sm={3}><StatCard label="All students" value={all.length} icon={<GraduationCap size={19} strokeWidth={1.9} />} tone="brand" hint="Registered accounts" /></Col>
-        <Col sm={3}><StatCard label="Waiting for approval" value={waiting.length} icon={<Clock3 size={19} strokeWidth={1.9} />} tone="warn" hint="Cannot see homework yet" /></Col>
-        <Col sm={3}><StatCard label="Class change requests" value={classWaiting.length} icon={<Clock3 size={19} strokeWidth={1.9} />} tone="warn" hint="Need your decision" /></Col>
-        <Col sm={3}>
+        <Col sm={4}><StatCard label="All students" value={all.length} icon={<GraduationCap size={19} strokeWidth={1.9} />} tone="brand" hint="Registered accounts" /></Col>
+        <Col sm={4}><StatCard label="Waiting for approval" value={waiting.length} icon={<Clock3 size={19} strokeWidth={1.9} />} tone="warn" hint="Cannot see homework yet" /></Col>
+        <Col sm={4}>
           <StatCard
             label="Approved"
             value={all.filter((student) => student.approvalStatus === 'APPROVED').length}
@@ -241,44 +223,6 @@ export default function AdminStudents() {
                     </Button>
                     <Button size="sm" variant="outline-danger" disabled={busyId === student.id} onClick={() => removePermanently(student)}>
                       Delete
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </Card.Body>
-      </Card>
-
-      <Card className="border-0 shadow-sm mb-4">
-        <Card.Body>
-          <h2 className="h6 fw-semibold mb-1">Class change requests</h2>
-          <p className="text-muted small">
-            A student keeps the old class and its homework until you approve the new class.
-          </p>
-          {classRequests.loading ? (
-            <Loader />
-          ) : classWaiting.length === 0 ? (
-            <Alert variant="light" className="mb-0 small">No class change requests are waiting.</Alert>
-          ) : (
-            <div className="d-grid gap-2">
-              {classWaiting.map((student) => (
-                <div key={student.id} className="border rounded-3 p-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
-                  <div>
-                    <div className="fw-semibold">{student.name}</div>
-                    <div className="text-muted small">
-                      {student.className || 'No class'} → <strong>{student.pendingClassName}</strong> · mobile {student.mobile || '—'}
-                    </div>
-                    <div className="text-muted" style={{ fontSize: '.72rem' }}>
-                      Requested {formatDateTime(student.pendingClassRequestedAt)}
-                    </div>
-                  </div>
-                  <div className="d-flex flex-wrap gap-2">
-                    <Button size="sm" variant="success" disabled={busyId === student.id} onClick={() => decideClass(student, 'APPROVE')}>
-                      Approve class change
-                    </Button>
-                    <Button size="sm" variant="outline-secondary" disabled={busyId === student.id} onClick={() => decideClass(student, 'REJECT')}>
-                      Reject
                     </Button>
                   </div>
                 </div>
@@ -343,17 +287,7 @@ export default function AdminStudents() {
                     </div>
                   ),
                 },
-                {
-                  label: 'Class',
-                  render: (row) => (
-                    <div>
-                      <div>{row.className || '—'}</div>
-                      {row.pendingClassName && (
-                        <div className="small text-warning-emphasis">→ {row.pendingClassName} (pending)</div>
-                      )}
-                    </div>
-                  ),
-                },
+                { label: 'Class', render: (row) => row.className || '—' },
                 { label: 'Login mobile', render: (row) => row.mobile || '—' },
                 { label: 'Answers', render: (row) => row.submittedCount ?? 0 },
                 { label: 'Registered', render: (row) => formatDateTime(row.joinedAt) },
@@ -392,14 +326,6 @@ export default function AdminStudents() {
               <dl className="row mb-3 small">
                 <dt className="col-5 col-sm-4">Name</dt><dd className="col-7 col-sm-8 fw-semibold">{detail.student.name}</dd>
                 <dt className="col-5 col-sm-4">Class</dt><dd className="col-7 col-sm-8">{detail.student.className || '—'}</dd>
-                {detail.student.pendingClassName && (
-                  <>
-                    <dt className="col-5 col-sm-4">Requested class</dt>
-                    <dd className="col-7 col-sm-8 text-warning-emphasis fw-semibold">
-                      {detail.student.pendingClassName} (waiting for approval)
-                    </dd>
-                  </>
-                )}
                 <dt className="col-5 col-sm-4">Login mobile</dt><dd className="col-7 col-sm-8">{detail.student.mobile || '—'}</dd>
                 <dt className="col-5 col-sm-4">Password</dt>
                 <dd className="col-7 col-sm-8">
@@ -475,16 +401,6 @@ export default function AdminStudents() {
           )}
         </Modal.Body>
         <Modal.Footer className="flex-wrap gap-2">
-          {selected && detail?.student?.pendingClassName && (
-            <>
-              <Button variant="success" size="sm" disabled={busyId === selected.id} onClick={() => decideClass(detail.student, 'APPROVE')}>
-                Approve class change
-              </Button>
-              <Button variant="outline-secondary" size="sm" disabled={busyId === selected.id} onClick={() => decideClass(detail.student, 'REJECT')}>
-                Reject class change
-              </Button>
-            </>
-          )}
           {selected && selected.approvalStatus === 'PENDING' && (
             <Button variant="success" size="sm" disabled={busyId === selected.id} onClick={() => decide(selected, 'APPROVED')}>
               Approve account

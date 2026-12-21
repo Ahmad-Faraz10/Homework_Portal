@@ -9,9 +9,7 @@ const prisma = require('../config/db');
 const { asyncHandler } = require('../utils/asyncHandler');
 const { ApiError } = require('../utils/ApiError');
 const { studentProfileOf, studentHomeworkWhere, studentHomework, homeworkInclude } = require('../services/access');
-const { classLabel, normalizeClass } = require('../services/classroom');
-const { normalizeClassLevel, normalizeSectionLetter } = require('../config/academics');
-const { hashPassword, verifyPassword } = require('../utils/password');
+const { classLabel } = require('../services/classroom');
 const { serializeHomework, serializeSubmissionFile, serializeUser } = require('../utils/serialize');
 const { ASSIGNMENT_STATUS, SUBMISSION_STATUS, NOTIFICATION_TYPES } = require('../config/constants');
 const { notify } = require('../services/notify');
@@ -296,14 +294,6 @@ const listResults = asyncHandler(async (req, res) => {
   });
 });
 
-const pendingClassInfo = (profile) => ({
-  pendingClass: profile.pendingClass || null,
-  pendingClassName: profile.pendingClass
-    ? classLabel(profile.pendingClass, profile.requestedSection)
-    : null,
-  pendingClassRequestedAt: profile.pendingClassRequestedAt || null,
-});
-
 const getProfile = asyncHandler(async (req, res) => {
   const profile = await studentProfileOf(req.user.studentProfileId);
   const user = await prisma.user.findUnique({ where: { id: req.user.id }, include: PROFILE_INCLUDE });
@@ -315,7 +305,6 @@ const getProfile = asyncHandler(async (req, res) => {
     data: {
       user: serializeUser(user),
       className: classLabel(profile.requestedClass, profile.requestedSection),
-      ...pendingClassInfo(profile),
       stats: {
         total: items.length,
         done: items.filter((item) => item.submissionId).length,
@@ -326,132 +315,4 @@ const getProfile = asyncHandler(async (req, res) => {
   });
 });
 
-const cleanText = (value) => String(value === undefined || value === null ? '' : value).trim().replace(/\s+/g, ' ');
-
-const assertNewPassword = (value) => {
-  const password = String(value || '');
-  if (password.length < 6) throw ApiError.badRequest('Password must be at least 6 characters');
-  if (password.length > 72) throw ApiError.badRequest('Password is too long');
-  return password;
-};
-
-/**
- * Edit profile.
- *
- * Name, parent's name, section and password are the student's own choice and
- * apply immediately. A class change must be approved by the admin, so it is
- * stored as a pending request and the student keeps the old class (and its
- * homework) until the admin approves it.
- */
-const updateProfile = asyncHandler(async (req, res) => {
-  const profile = await studentProfileOf(req.user.studentProfileId);
-  const user = await prisma.user.findUnique({ where: { id: req.user.id }, include: PROFILE_INCLUDE });
-  if (!user || !profile) throw ApiError.unauthorized();
-
-  let fullName = user.fullName;
-  if (req.body.fullName !== undefined) {
-    const clean = cleanText(req.body.fullName);
-    if (clean.length < 2 || clean.length > 120) {
-      throw ApiError.badRequest('Please write your name (2 to 120 letters)');
-    }
-    fullName = clean;
-  }
-
-  let parentName = profile.guardianName || '';
-  const rawParent = req.body.parentName !== undefined ? req.body.parentName : req.body.guardianName;
-  if (rawParent !== undefined) {
-    const clean = cleanText(rawParent);
-    if (clean.length < 2 || clean.length > 120) {
-      throw ApiError.badRequest("Please write your parent's name (2 to 120 letters)");
-    }
-    parentName = clean;
-  }
-
-  let section = profile.requestedSection;
-  if (req.body.section !== undefined) {
-    const letter = normalizeSectionLetter(req.body.section);
-    if (!letter) throw ApiError.badRequest('Please choose section A or B');
-    section = letter;
-  }
-
-  const currentClass = normalizeClass(profile.requestedClass);
-  let pendingClass = profile.pendingClass || null;
-  let pendingClassRequestedAt = profile.pendingClassRequestedAt || null;
-  let classRequested = false;
-  let classCancelled = false;
-
-  const rawClass = req.body.classLevel !== undefined ? req.body.classLevel : req.body.className;
-  if (rawClass !== undefined) {
-    const level = normalizeClassLevel(rawClass);
-    if (!level) throw ApiError.badRequest('Please choose a valid class');
-    const wanted = `Class ${level}`;
-    if (wanted !== currentClass) {
-      classRequested = pendingClass !== wanted;
-      if (classRequested) pendingClassRequestedAt = new Date();
-      pendingClass = wanted;
-    }
-  }
-
-  if (req.body.cancelClassRequest === true && pendingClass) {
-    pendingClass = null;
-    pendingClassRequestedAt = null;
-    classRequested = false;
-    classCancelled = true;
-  }
-
-  let passwordHash = null;
-  let passwordChanged = false;
-  if (req.body.newPassword) {
-    const ok = await verifyPassword(String(req.body.currentPassword || ''), user.passwordHash);
-    if (!ok) throw ApiError.badRequest('Your current password is wrong');
-    passwordHash = await hashPassword(assertNewPassword(req.body.newPassword));
-    passwordChanged = true;
-  }
-
-  await prisma.user.update({
-    where: { id: user.id },
-    data: {
-      fullName,
-      ...(passwordHash ? { passwordHash, issuedPassword: null } : {}),
-    },
-  });
-  await prisma.studentProfile.update({
-    where: { id: profile.id },
-    data: { guardianName: parentName, requestedSection: section, pendingClass, pendingClassRequestedAt },
-  });
-
-  const freshProfile = await studentProfileOf(profile.id);
-  const freshUser = await prisma.user.findUnique({ where: { id: user.id }, include: PROFILE_INCLUDE });
-  const effectiveClass = classLabel(freshProfile.requestedClass, freshProfile.requestedSection);
-  const pendingClassName = freshProfile.pendingClass
-    ? classLabel(freshProfile.pendingClass, freshProfile.requestedSection)
-    : null;
-
-  const parts = [];
-  if (classRequested) {
-    parts.push(
-      `Your class change to ${pendingClassName} was sent to the admin for approval. You will keep ${effectiveClass} and its homework until it is approved.`
-    );
-  } else if (classCancelled) {
-    parts.push(`Your class change request was cancelled. You stay in ${effectiveClass}.`);
-  }
-  if (passwordChanged) parts.push('Your password is changed.');
-  if (!parts.length) parts.push('Profile saved.');
-
-  res.json({
-    success: true,
-    message: parts.join(' '),
-    data: {
-      user: serializeUser(freshUser),
-      className: effectiveClass,
-      pendingClass: freshProfile.pendingClass || null,
-      pendingClassName,
-      pendingClassRequestedAt: freshProfile.pendingClassRequestedAt || null,
-      passwordChanged,
-      classRequested,
-      classCancelled,
-    },
-  });
-});
-
-module.exports = { overview, listHomework, getHomework, submitHomework, listResults, getProfile, updateProfile };
+module.exports = { overview, listHomework, getHomework, submitHomework, listResults, getProfile };
